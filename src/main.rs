@@ -1,0 +1,403 @@
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Parser, Subcommand};
+use filee_rs::{
+    Conflict, PRESETS, Settings,
+    batch::{self, Outcome},
+    catalog::{self, Engines},
+    watch,
+};
+use serde_json::{Value, json};
+use std::{path::PathBuf, process::ExitCode, sync::atomic::Ordering, time::Duration};
+
+#[cfg(feature = "desktop")]
+mod desktop;
+
+#[derive(Parser)]
+#[command(
+    name = "filee",
+    version,
+    about = "Convert local files offline. Run without arguments to open the desktop app."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Action>,
+    /// Machine-readable format or job report
+    #[arg(long, global = true)]
+    json: bool,
+    /// Hide progress messages
+    #[arg(long, global = true)]
+    quiet: bool,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// Open the desktop window, optionally with files already queued
+    Gui { inputs: Vec<PathBuf> },
+    /// Convert files, wildcards or directories
+    Convert {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        #[command(flatten)]
+        options: Options,
+        /// Combine the inputs into a single PDF in the order supplied
+        #[arg(long)]
+        merge: bool,
+    },
+    /// Convert new files once their size and modification time stop changing
+    Watch {
+        folder: PathBuf,
+        #[command(flatten)]
+        options: Options,
+        /// Include files already present on startup
+        #[arg(long)]
+        existing: bool,
+        /// Move successfully converted sources into originals (implies --existing)
+        #[arg(long)]
+        move_originals: bool,
+        /// Seconds a file must stay unchanged
+        #[arg(long,default_value_t=if cfg!(windows){2}else{5})]
+        settle: u64,
+    },
+    /// List formats or available conversions from one format
+    Formats { format: Option<String> },
+    /// List built-in conversion profiles
+    Presets,
+    /// Show optional local programs and their paths
+    Engines,
+    /// Print the installed version
+    Version,
+}
+#[derive(Args)]
+struct Options {
+    /// Target file type, e.g. webp, pdf, mp3, zip, extract
+    #[arg(
+        short = 't',
+        long,
+        required_unless_present = "preset",
+        conflicts_with = "preset"
+    )]
+    to: Option<String>,
+    /// Built-in preset ID, e.g. web-small
+    #[arg(short = 'p', long, required_unless_present = "to")]
+    preset: Option<String>,
+    /// Destination directory (default next to each input)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
+    /// Include subfolders
+    #[arg(short = 'r', long)]
+    recursive: bool,
+    /// JPEG, WebP, image PDF or media quality (1–100)
+    #[arg(short = 'q', long)]
+    quality: Option<u8>,
+    /// Maximum image or video width, preserving aspect ratio
+    #[arg(long)]
+    width: Option<u32>,
+    /// Maximum image or video height
+    #[arg(long)]
+    height: Option<u32>,
+    /// Convert to shades of gray
+    #[arg(long)]
+    grayscale: bool,
+    /// Clockwise rotation in degrees (0, 90, 180, 270)
+    #[arg(long, default_value_t = 0)]
+    rotate: u16,
+    /// PDF selection, e.g. "1-3,8" or "1-8 odd reverse"
+    #[arg(long)]
+    pages: Option<String>,
+    /// Create a separate PDF per group of N pages
+    #[arg(long)]
+    split_every: Option<usize>,
+    /// Resolution for PDF rasterization and physical image size on PDF pages
+    #[arg(long, default_value_t = 144)]
+    dpi: u32,
+    /// Replace existing outputs, never a batch input
+    #[arg(long, conflicts_with = "skip")]
+    overwrite: bool,
+    /// Skip existing outputs instead of appending a number
+    #[arg(long)]
+    skip: bool,
+    /// Copy source modification timestamps
+    #[arg(long)]
+    keep_dates: bool,
+    /// Number of parallel conversions, 1–16
+    #[arg(short = 'j', long, default_value_t = 2)]
+    jobs: usize,
+}
+impl Options {
+    fn settings(&self, merge: bool) -> Result<Settings> {
+        let mut cfg = Settings::default();
+        if let Some(p) = &self.preset {
+            PRESETS
+                .iter()
+                .find(|preset| preset.id.eq_ignore_ascii_case(p))
+                .with_context(|| format!("Unknown preset '{p}'"))?
+                .apply(&mut cfg)
+        }
+        if let Some(target) = &self.to {
+            cfg.target = catalog::norm(target)
+        }
+        cfg.output = self.output.clone();
+        cfg.quality = self.quality.unwrap_or(cfg.quality);
+        cfg.width = self.width.or(cfg.width);
+        cfg.height = self.height;
+        cfg.rotate = self.rotate;
+        cfg.grayscale |= self.grayscale;
+        cfg.pages = self.pages.clone();
+        cfg.split_every = self.split_every;
+        cfg.merge = merge;
+        cfg.conflict = if self.skip {
+            Conflict::Skip
+        } else if self.overwrite {
+            Conflict::Overwrite
+        } else {
+            Conflict::Number
+        };
+        cfg.keep_dates = self.keep_dates;
+        cfg.dpi = self.dpi;
+        cfg.jobs = self.jobs;
+        cfg.check()?;
+        let flag = cfg.cancel.clone();
+        ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))?;
+        Ok(cfg)
+    }
+}
+fn report(o: &Outcome, as_json: bool, quiet: bool, watch: bool) {
+    if as_json {
+        if quiet && !watch {
+            return;
+        }
+        let mut value = json!(o);
+        value["event"] = json!("file");
+        if watch {
+            println!("{value}")
+        } else {
+            eprintln!("{value}")
+        }
+    } else if let Some(err) = &o.error {
+        eprintln!("{} — {err}", o.source.display())
+    } else if !quiet {
+        if o.outputs.is_empty() {
+            println!("Skipped {}", o.source.display())
+        }
+        for p in &o.outputs {
+            println!("{} -> {}", o.source.display(), p.display())
+        }
+    }
+}
+fn list_formats(format: Option<String>, engines: &Engines, as_json: bool) -> Result<()> {
+    if let Some(format) = format {
+        let from = catalog::norm(&format);
+        ensure!(
+            catalog::category(&from) != "other" || from == "folder",
+            "Unknown format '{format}'"
+        );
+        let mut data = catalog::info(&from);
+        let mut needs = serde_json::Map::new();
+        let targets = engines.choices(std::slice::from_ref(&from));
+        for &target in catalog::TARGETS {
+            if target != from
+                && let Err(packages) = catalog::route(&from, target, engines)
+                && !packages.is_empty()
+            {
+                needs.insert(
+                    target.into(),
+                    json!(packages.split(',').collect::<Vec<_>>()),
+                );
+            }
+        }
+        if as_json {
+            data["targets"] = json!(targets);
+            data["withEngines"] = json!(needs.keys().collect::<Vec<_>>());
+            data["needsEngines"] = Value::Object(needs);
+            println!("{data}")
+        } else {
+            println!("{from} -> {}", targets.join(", "));
+            if !needs.is_empty() {
+                println!("Optional tools");
+                for (to, tools) in needs {
+                    println!("  {to:10} {tools}")
+                }
+            }
+        }
+    } else {
+        let all = catalog::formats();
+        if as_json {
+            println!(
+                "{}",
+                json!({"formats":all.into_iter().map(catalog::info).collect::<Vec<_>>()})
+            )
+        } else {
+            for id in all {
+                println!(
+                    "{id:12} {:15} {}",
+                    catalog::category(id),
+                    if catalog::TARGETS.contains(&id) {
+                        "read/write"
+                    } else {
+                        "read"
+                    }
+                )
+            }
+        }
+    }
+    Ok(())
+}
+fn execute(cli: Cli) -> Result<u8> {
+    let (machine, quiet) = (cli.json, cli.quiet);
+    let engines = Engines::discover();
+    match cli.command.unwrap_or(Action::Gui { inputs: vec![] }) {
+        Action::Gui { inputs } => {
+            #[cfg(feature = "desktop")]
+            desktop::open(inputs, engines)?;
+            #[cfg(not(feature = "desktop"))]
+            {
+                let _ = inputs;
+                anyhow::bail!("This build includes the CLI only. Run filee help")
+            }
+        }
+        Action::Version => println!("Filee Rust {}", env!("CARGO_PKG_VERSION")),
+        Action::Formats { format } => list_formats(format, &engines, machine)?,
+        Action::Engines => {
+            let list = catalog::ENGINES
+                .iter()
+                .map(
+                    |(id, _)| json!({"id":id,"installed":engines.has(id),"path":engines.0.get(id)}),
+                )
+                .collect::<Vec<_>>();
+            if machine {
+                println!("{}", json!({"engines":list}))
+            } else {
+                for &(id, _) in catalog::ENGINES {
+                    println!(
+                        "{id:14} {}",
+                        engines
+                            .0
+                            .get(id)
+                            .map(|v| v.display().to_string())
+                            .unwrap_or_else(|| "not found".into())
+                    )
+                }
+            }
+        }
+        Action::Presets => {
+            if machine {
+                println!("{}", json!({"presets":PRESETS}))
+            } else {
+                for p in PRESETS {
+                    println!("{:16} -> {}", p.id, p.target)
+                }
+            }
+        }
+        Action::Convert {
+            inputs,
+            options,
+            merge,
+        } => {
+            let cfg = options.settings(merge)?;
+            let files = batch::expand(&inputs, options.recursive, &cfg)?;
+            if files.is_empty() {
+                if machine {
+                    println!(
+                        "{}",
+                        json!({"error":"No files to convert","errorKey":"cli.no_files"})
+                    )
+                } else {
+                    eprintln!("No files to convert")
+                }
+                return Ok(3);
+            }
+            let results = batch::run(&files, &cfg, &engines, |_, o| {
+                report(o, machine, quiet, false)
+            })?;
+            let failed = results.iter().filter(|o| o.failed()).count();
+            let skipped = results.iter().filter(|o| o.state == "skipped").count();
+            if machine {
+                println!(
+                    "{}",
+                    json!({"target":cfg.target,"preset":options.preset.as_deref().unwrap_or(&cfg.target),"converted":results.len()-failed-skipped,"failed":failed,"skipped":skipped,"files":results})
+                )
+            }
+            return Ok(u8::from(failed > 0));
+        }
+        Action::Watch {
+            folder,
+            options,
+            existing,
+            move_originals,
+            settle,
+        } => {
+            let cfg = options.settings(false)?;
+            let w = watch::Watch {
+                folder,
+                existing,
+                recursive: options.recursive,
+                move_originals,
+                settle: Duration::from_secs(settle),
+            };
+            watch::run(
+                &w,
+                &cfg,
+                &engines,
+                |out| {
+                    if machine {
+                        println!(
+                            "{}",
+                            json!({"event":"started","folder":w.folder,"target":cfg.target,"output":out})
+                        )
+                    } else if !quiet {
+                        println!(
+                            "Watching {} -> {}. Ctrl+C to stop.",
+                            w.folder.display(),
+                            out.display()
+                        )
+                    }
+                },
+                |o| report(o, machine, quiet, true),
+            )?;
+            if machine {
+                println!("{}", json!({"event":"stopped"}))
+            }
+        }
+    }
+    Ok(0)
+}
+fn main() -> ExitCode {
+    let machine = std::env::args_os().any(|a| a == "--json");
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(err) => {
+            if !machine || !err.use_stderr() {
+                err.exit()
+            }
+            println!(
+                "{}",
+                json!({"error":err.to_string(),"errorKey":"cli.usage"})
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match execute(cli) {
+        Ok(code) => ExitCode::from(code),
+        Err(err) => {
+            if machine {
+                let message = format!("{err:#}");
+                let key = if message.starts_with("Unknown target")
+                    || message.starts_with("Unknown format")
+                {
+                    "cli.unknown_format"
+                } else if message.starts_with("Missing input")
+                    || message.starts_with("No files match")
+                {
+                    "cli.not_found"
+                } else if message.starts_with("Unknown preset") {
+                    "cli.unknown_preset"
+                } else {
+                    "cli.usage"
+                };
+                println!("{}", json!({"error":message,"errorKey":key}))
+            } else {
+                eprintln!("filee: {err:#}")
+            }
+            ExitCode::from(2)
+        }
+    }
+}
