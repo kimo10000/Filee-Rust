@@ -1,5 +1,9 @@
-Filee Rust for the Windows system tray
+Filee Rust 0.2.4 for the Windows system tray
 Windows 10 and 11, x64
+
+The wheel fades in and reuses graphics as you move between formats.
+Release in the center, in a gap or over the blank rim to cancel.
+Filee stays in the tray without opening Home or adding files to a batch.
 
 1. Quit the previous version from its tray menu or General > Quit Filee.
 2. Extract the ZIP, then open filee-desktop.exe normally.
@@ -12,8 +16,8 @@ beside the original. Press Esc to dismiss the wheel.
 
 Left-click the tray icon to open the drop wheel for 20 seconds without
 Ctrl. Right-click to enable or pause Ctrl + drag, open Home for settings
-or quit. Closing Home returns to the tray. Dropping on the center of the
-wheel opens the batch editor.
+or quit. To edit a batch, choose Open Home from the tray menu.
+Closing Home returns to the tray.
 
 This portable build is unsigned. Run it with ordinary user permissions.
 It does not install anything or add a Windows startup entry.

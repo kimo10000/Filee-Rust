@@ -336,3 +336,56 @@ fn observer_can_open_wheel_even_if_poll_misses_the_movement() {
     assert!(trigger.flip(true));
     assert!(!trigger.flip(true));
 }
+
+#[test]
+fn tray_wheel_hit_testing_leaves_center_rim_and_gaps_inactive() {
+    use quick::popup::{SIZE, target};
+    let center = pos2(SIZE * 0.5, SIZE * 0.5);
+    // A hot sector must never stick when the pointer returns to the center.
+    for count in 1..=8 {
+        let options = &PREVIEW[..count];
+        let step = std::f32::consts::TAU / count as f32;
+        for (i, format) in options.iter().enumerate() {
+            let angle = i as f32 * step - std::f32::consts::FRAC_PI_2;
+            let radius = Vec2::angled(angle);
+            assert_eq!(target(center + 124. * radius, options), Some(*format));
+            assert_eq!(target(center, options), None);
+            assert_eq!(target(center + 88. * radius, options), None);
+            assert_eq!(target(center + 159. * radius, options), None);
+            assert_eq!(target(center + 250. * radius, options), None);
+            let gap = center + 124. * Vec2::angled(angle + step / 2.);
+            assert_eq!(target(gap, options), None);
+        }
+    }
+    assert_eq!(target(center + vec2(0., -120.), &[]), None);
+}
+
+#[test]
+fn tray_animation_and_cache_follow_dpi_theme_and_hover() {
+    use quick::popup::*;
+    let levels: Vec<_> = (0..=100)
+        .map(|t| opacity(Duration::from_millis(t)))
+        .collect();
+    assert!(levels[0] > 0 && levels[0] < 255);
+    assert!(levels.windows(2).all(|w| w[0] <= w[1]));
+    assert_eq!(levels[80], 255);
+    let mut cache = Frames::default();
+    let fonts = fonts();
+    let mut view = View {
+        options: PREVIEW.to_vec(),
+        ..Default::default()
+    };
+    let size = SIZE as u32;
+    let normal = cache.pixels(&view, size, &fonts).unwrap().as_ptr();
+    view.hot = Some(PREVIEW[0]);
+    let hot = cache.pixels(&view, size, &fonts).unwrap();
+    let offset = 4 * (30 * size as usize + size as usize / 2);
+    assert_eq!(&hot[offset..offset + 4], &[203, 107, 117, 255]);
+    view.hot = None;
+    assert_eq!(cache.pixels(&view, size, &fonts).unwrap().as_ptr(), normal);
+    view.dark = true;
+    let dark = cache.pixels(&view, size, &fonts).unwrap();
+    assert_eq!(&dark[offset..offset + 4], &[80, 58, 55, 255]);
+    let high_dpi = cache.pixels(&view, 2 * size, &fonts).unwrap();
+    assert_eq!(high_dpi.len(), (2 * size as usize).pow(2) * 4);
+}

@@ -41,7 +41,7 @@ jobs:
     if: >-
       github.repository == 'kimo10000/Filee-Rust' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Filee Rust v0.2.3 for the Windows tray')
+      startsWith(github.event.head_commit.message, 'Release Filee Rust v0.2.4 for the Windows tray')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,8 +58,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fx 'version = "0.2.3"' Cargo.toml
-          name=Filee-Rust-0.2.3-Windows-x64-Tray
+          grep -Fx 'version = "0.2.4"' Cargo.toml
+          name=Filee-Rust-0.2.4-Windows-x64-Tray
           mkdir "$name"
           cp portable/filee-desktop.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
           cp assets/DejaVu-LICENSE.txt "$name/"
@@ -72,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.3 Filee-Rust-0.2.3-Windows-x64-Tray.zip{,.sha256} \
+          gh release create v0.2.4 Filee-Rust-0.2.4-Windows-x64-Tray.zip{,.sha256} \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Filee Rust v0.2.3 for the Windows tray" \
+            --title "Filee Rust v0.2.4 for the Windows tray" \
             --notes-file packaging/START-HERE.txt

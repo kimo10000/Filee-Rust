@@ -3,6 +3,7 @@
 use super::*;
 #[cfg(test)]
 mod interaction;
+mod layer;
 mod mouse;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,7 @@ use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
     ptr::{null, null_mut},
-    sync::{OnceLock, mpsc::Sender},
+    sync::{Mutex, OnceLock, mpsc::Sender},
     time::Instant,
 };
 use windows::Win32::{
@@ -99,10 +100,37 @@ pub(super) fn reopen(show: bool) -> anyhow::Result<bool> {
 enum Drag {
     Enter(Vec<PathBuf>),
     Leave,
-    Drop(Vec<PathBuf>, POINTL),
+    Cancel,
+    Drop(Vec<PathBuf>, &'static str),
 }
+
+// OLE callbacks can run before the next pointer sample. Only the formats
+// actually shown at the time of release can start a conversion.
+#[derive(Default)]
+struct Face {
+    bounds: Bounds,
+    formats: Vec<&'static str>,
+}
+#[derive(Clone, Default)]
+struct DropZone(Arc<Mutex<Face>>);
+impl DropZone {
+    fn set(&self, bounds: Bounds, formats: &[&'static str]) {
+        let mut face = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        face.bounds = bounds;
+        face.formats.clear();
+        face.formats.extend_from_slice(formats);
+    }
+    fn pick(&self, pt: &POINTL) -> Option<&'static str> {
+        let face = self.0.lock().ok()?;
+        if face.formats.is_empty() {
+            return None;
+        }
+        popup::target(face.bounds.position(pt.x, pt.y), &face.formats)
+    }
+}
+
 #[windows::core::implement(IDropTarget)]
-struct Target(Sender<Drag>);
+struct Target(Sender<Drag>, DropZone);
 fn file_format() -> FORMATETC {
     FORMATETC {
         cfFormat: CF_HDROP.0,
@@ -178,7 +206,7 @@ fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
     }
     paths
 }
-fn accept(out: *mut DROPEFFECT, ok: bool) {
+fn accept(out: *mut DROPEFFECT, ok: bool) -> bool {
     // SAFETY: supplied by OLE as an in/out parameter for this callback.
     if let Some(effect) = unsafe { out.as_mut() } {
         *effect = if ok && effect.0 & DROPEFFECT_COPY.0 != 0 {
@@ -186,7 +214,9 @@ fn accept(out: *mut DROPEFFECT, ok: bool) {
         } else {
             DROPEFFECT_NONE
         };
+        return *effect == DROPEFFECT_COPY;
     }
+    false
 }
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(
@@ -207,8 +237,8 @@ impl IDropTarget_Impl for Target_Impl {
         let _ = self.0.send(Drag::Enter(paths));
         Ok(())
     }
-    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, _: &POINTL, e: *mut DROPEFFECT) -> WinResult<()> {
-        accept(e, true);
+    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> WinResult<()> {
+        accept(e, self.1.pick(pt).is_some());
         Ok(())
     }
     fn DragLeave(&self) -> WinResult<()> {
@@ -222,11 +252,18 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         e: *mut DROPEFFECT,
     ) -> WinResult<()> {
-        let paths = files(&data);
-        accept(e, !paths.is_empty());
-        if !paths.is_empty() {
-            let _ = self.0.send(Drag::Drop(paths, *pt));
-        }
+        let event = if let Some(format) = self.1.pick(pt) {
+            let paths = files(&data);
+            if accept(e, !paths.is_empty()) {
+                Drag::Drop(paths, format)
+            } else {
+                Drag::Cancel
+            }
+        } else {
+            accept(e, false);
+            Drag::Cancel
+        };
+        let _ = self.0.send(event);
         Ok(())
     }
 }
@@ -394,81 +431,6 @@ impl Bounds {
     fn position(&self, x: i32, y: i32) -> Pos2 {
         pos2((x - self.at.x) as f32, (y - self.at.y) as f32) * (popup::SIZE / self.size as f32)
     }
-    fn show(&self, hwnd: HWND, mut pixels: Vec<u8>) -> std::io::Result<()> {
-        let n = self.size;
-        if n <= 0 || pixels.len() != n as usize * n as usize * 4 {
-            return Err(std::io::Error::other("Invalid wheel dimensions"));
-        }
-        for p in pixels.as_chunks_mut::<4>().0 {
-            p.swap(0, 2)
-        }
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: n,
-                biHeight: -n,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // SAFETY: the top-down DIB is n*n*4 bytes. UpdateLayeredWindow copies
-        // the premultiplied pixels. Restore the original object before release.
-        unsafe {
-            let dc = CreateCompatibleDC(null_mut());
-            if dc.is_null() {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut bits = null_mut();
-            let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bitmap.is_null() {
-                let error = std::io::Error::last_os_error();
-                DeleteDC(dc);
-                return Err(error);
-            }
-            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
-            let old = SelectObject(dc, bitmap);
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let shown = UpdateLayeredWindow(
-                hwnd,
-                null_mut(),
-                &self.at,
-                &SIZE { cx: n, cy: n },
-                dc,
-                &POINT::default(),
-                0,
-                &blend,
-                ULW_ALPHA,
-            );
-            let failure = (shown == 0).then(std::io::Error::last_os_error);
-            SelectObject(dc, old);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            if SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            ) == 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        }
-    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Health {
@@ -521,10 +483,7 @@ impl Tray {
             .name("filee-tray".into())
             .spawn(move || {
                 let notify = |event| {
-                    let show = matches!(
-                        &event,
-                        Notice::Open(false) | Notice::Queue(_) | Notice::AgentStopped(_)
-                    );
+                    let show = matches!(&event, Notice::Open(false) | Notice::AgentStopped(_));
                     let quit = matches!(&event, Notice::Open(true));
                     if events.send(event).is_err() {
                         return;
@@ -545,7 +504,7 @@ impl Tray {
                         ctx.request_repaint();
                     }
                 };
-                if let Err(error) = agent(rx, commands, notify, |_| mouse::sample()) {
+                if let Err(error) = agent(rx, commands, notify, |_, _| mouse::sample()) {
                     notify(Notice::AgentStopped(format!("{error:#}")));
                 }
                 let _ = finished.send(());
@@ -568,11 +527,12 @@ fn agent(
     rx: Receiver<(Profile, Engines)>,
     commands: Receiver<()>,
     notify: impl Fn(Notice),
-    mut sample: impl FnMut(HWND) -> quick::Pointer,
+    mut sample: impl FnMut(HWND, &IDropTarget) -> quick::Pointer,
 ) -> anyhow::Result<()> {
     let (mut prefs, mut engines) = rx.recv()?;
     let (drag_tx, drag_rx) = mpsc::channel();
-    let fonts = popup::fonts();
+    let zone = DropZone::default();
+    let mut overlay = layer::Overlay::new(zone.clone());
     // SAFETY: this thread exclusively owns the OLE apartment, the native
     // popup and the tray icon. No Home window is required.
     unsafe {
@@ -612,7 +572,7 @@ fn agent(
         }
         // The notification icon and the OLE drop target recover independently.
         let mut entry = tray(hwnd);
-        let target: IDropTarget = Target(drag_tx).into();
+        let target: IDropTarget = Target(drag_tx, zone.clone()).into();
         let handle = windows::Win32::Foundation::HWND(hwnd);
         let mut ole_ready = false;
         let mut health = Health {
@@ -629,7 +589,6 @@ fn agent(
         );
         let mut trigger = Trigger::default();
         let mut bounds = Bounds::default();
-        let mut previous = None;
         let mut incoming = vec![];
         let mut choices = vec![];
         let mut result_until = None;
@@ -640,6 +599,7 @@ fn agent(
         let mut failed = false;
         let mut cancel = None::<Arc<std::sync::atomic::AtomicBool>>;
         let mut press = quick::Press::default();
+        let mut released_at = None;
         let mut preview_until = None;
         let mut trace = Trace::default();
         let mut last_trace = None;
@@ -653,9 +613,13 @@ fn agent(
                 } else if matches!(msg.message, PRESS | CTRL_PRESS | CTRL_MOVE | RELEASE) {
                     let position = pos2(msg.wParam as i32 as f32, msg.lParam as i32 as f32);
                     match msg.message {
-                        RELEASE => press = quick::Press::default(),
+                        RELEASE => {
+                            press = quick::Press::default();
+                            released_at = Some(position);
+                        }
                         CTRL_MOVE => press.moved(position, Instant::now()),
                         _ => {
+                            released_at = None;
                             let armed = msg.message == CTRL_PRESS;
                             press.begin(position, armed, Instant::now());
                             if armed {
@@ -741,7 +705,7 @@ fn agent(
                 preview_until = Some(now + Duration::from_secs(20));
             }
             let mut input = if enabled || preview_until.is_some() {
-                sample(hwnd)
+                sample(hwnd, &target)
             } else {
                 quick::Pointer::default()
             };
@@ -749,6 +713,13 @@ fn agent(
             trace.ctrl = input.modifier;
             if enabled && preview_until.is_none() {
                 press.merge(&mut input, now);
+            }
+            // Keep the release point fixed while OLE finishes the drop. The
+            // cursor can already have moved away by the next button sample.
+            if trigger.center.is_none() || input.down || manual {
+                released_at = None;
+            } else if preview_until.is_none() || !choices.is_empty() {
+                input.at = *released_at.get_or_insert(input.at);
             }
             let cursor = POINT {
                 x: input.at.x as i32,
@@ -769,13 +740,13 @@ fn agent(
             } else if enabled && job.is_none() && trigger.observe(input, threshold, now) {
                 trigger.turn(choices.len(), 1);
             }
-            if trigger.center.is_some() && (was != trigger.center || fresh) {
+            let opened = trigger.center.is_some() && (was != trigger.center || fresh);
+            if opened {
                 trace.last = if manual {
                     "Drop wheel open. Drag a local file onto it."
                 } else {
                     "Ctrl-drag detected. Waiting for Explorer to send files."
                 };
-                previous = None;
                 incoming.clear();
                 choices.clear();
                 result_until = None;
@@ -792,51 +763,73 @@ fn agent(
                         } else {
                             "Explorer supplied the files. Release over a format."
                         };
-                        if incoming != paths {
+                        if incoming != paths || choices.is_empty() {
                             trigger.page = 0;
+                            choices = quick::choices(&paths, &engines, &prefs);
+                            incoming = paths;
                         }
-                        choices = quick::choices(&paths, &engines, &prefs);
-                        incoming = paths;
                     }
                     Drag::Leave => {
                         trace.last = "The pointer left the wheel before the drop.";
                     }
-                    Drag::Drop(paths, pt) => {
+                    Drag::Cancel => {
                         preview_until = None;
-                        trace.last = "File drop received.";
-                        let opts = quick::choices(&paths, &engines, &prefs);
-                        let hit =
-                            popup::target(bounds.position(pt.x, pt.y), side(&opts, trigger.page));
                         trigger.cancel();
-                        if let Some(target) = hit {
-                            let s = prefs.quick(target);
-                            total = if catalog::PACK.contains(&target) {
-                                1
-                            } else {
-                                paths.len()
-                            };
-                            cancel = Some(s.cancel.clone());
-                            done = 0;
-                            failed = false;
-                            result = View {
-                                dark: prefs.dark,
-                                hint: target.to_uppercase(),
-                                ..Default::default()
-                            };
-                            job = Some(quick::worker(paths, s, engines.clone()));
-                        } else {
-                            notify(Notice::Queue(paths));
+                    }
+                    Drag::Drop(paths, target) => {
+                        preview_until = None;
+                        trigger.cancel();
+                        // A delayed data provider may change the available formats.
+                        // Keep the displayed choice or cancel. Never remap its angle.
+                        if paths != incoming
+                            && !quick::choices(&paths, &engines, &prefs).contains(&target)
+                        {
+                            continue;
                         }
+                        trace.last = "File drop received.";
+                        let s = prefs.quick(target);
+                        total = if catalog::PACK.contains(&target) {
+                            1
+                        } else {
+                            paths.len()
+                        };
+                        cancel = Some(s.cancel.clone());
+                        done = 0;
+                        failed = false;
+                        result = View {
+                            dark: prefs.dark,
+                            hint: target.to_uppercase(),
+                            ..Default::default()
+                        };
+                        job = Some(quick::worker(paths, s, engines.clone()));
                     }
                 }
+            }
+            // A miss may end with DragLeave instead of Drop. Dismiss it on
+            // mouse-up, but preserve the grace period for a delayed valid drop.
+            if trigger.center.is_some()
+                && (preview_until.is_none() || !choices.is_empty())
+                && !input.down
+                && zone
+                    .pick(&POINTL {
+                        x: cursor.x,
+                        y: cursor.y,
+                    })
+                    .is_none()
+            {
+                preview_until = None;
+                trigger.cancel();
             }
             if was.is_some() && trigger.center.is_none() && job.is_none() {
                 if input.escape {
                     trace.last = "Wheel closed with Esc.";
-                } else if incoming.is_empty() {
-                    trace.last =
-                        "No local file reached the wheel. Use an extracted file in Explorer.";
+                } else {
+                    trace.last = "Wheel closed without a conversion.";
                 }
+            }
+            if trigger.center.is_none() {
+                incoming.clear();
+                choices.clear();
             }
             if let Some(r) = &job {
                 loop {
@@ -876,21 +869,14 @@ fn agent(
                     dark: prefs.dark,
                     options: visible.to_vec(),
                     hot,
-                    caption: hot.map(|t| t.to_uppercase()).unwrap_or_else(|| {
-                        match incoming.len() {
-                            0 => "Drop files".into(),
-                            1 => format!(
-                                "1 {}",
-                                detect(&incoming[0])
-                                    .to_uppercase()
-                                    .chars()
-                                    .take(9)
-                                    .collect::<String>()
-                            ),
-                            n => format!("{n} files"),
-                        }
-                    }),
-                    hint: if choices.len() > 8 {
+                    caption: match hot {
+                        Some(target) => target.to_uppercase(),
+                        None if choices.is_empty() => "Drop files".into(),
+                        None => "Cancel".into(),
+                    },
+                    hint: if hot.is_none() && !choices.is_empty() {
+                        "Release here".into()
+                    } else if choices.len() > 8 {
                         format!("Tab   {} / {}", trigger.page + 1, choices.len().div_ceil(8))
                     } else {
                         "Esc to close".into()
@@ -902,24 +888,15 @@ fn agent(
             } else {
                 None
             };
-            if view != previous {
-                if let Some(v) = &view {
-                    let drawn = popup::render(v, bounds.size as u32, &fonts)
-                        .ok_or_else(|| std::io::Error::other("Could not render the wheel"))
-                        .and_then(|p| bounds.show(hwnd, p.take()));
-                    if let Err(error) = drawn {
-                        trace.last = "Windows could not display the wheel.";
-                        preview_until = None;
-                        trigger.cancel();
-                        ShowWindow(hwnd, SW_HIDE);
-                        notify(Notice::Problem(format!(
-                            "Cannot display the Ctrl-drag wheel. {error}"
-                        )));
-                    }
-                } else {
-                    ShowWindow(hwnd, SW_HIDE);
-                }
-                previous = view;
+            let visible = view.is_some();
+            if let Err(error) = overlay.update(hwnd, bounds, view, opened, now) {
+                trace.last = "Windows could not display the wheel.";
+                preview_until = None;
+                trigger.cancel();
+                overlay.hide(hwnd);
+                notify(Notice::Problem(format!(
+                    "Cannot display the Ctrl-drag wheel. {error}"
+                )));
             }
             if last_trace != Some(trace) {
                 notify(Notice::Input(trace));
@@ -930,7 +907,7 @@ fn agent(
                 null(),
                 if input.down || input.modifier {
                     8
-                } else if previous.is_some() {
+                } else if visible {
                     16
                 } else if enabled {
                     40
@@ -983,10 +960,34 @@ fn shell_drop_keeps_source_and_screen_position() -> anyhow::Result<()> {
         {
             let item: IShellItem = SHCreateItemFromParsingName(&wide, None)?;
             let object: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
-            let target: IDropTarget = Target(tx).into();
+            let zone = DropZone::default();
+            // A 150% wheel on a display to the left of the primary one.
+            zone.set(
+                Bounds {
+                    at: POINT { x: -503, y: 229 },
+                    size: 516,
+                },
+                &["webp", "jpg"],
+            );
+            let target: IDropTarget = Target(tx, zone).into();
             let mut effect = DROPEFFECT_COPY;
             let position = POINTL { x: -245, y: 301 };
+            let center = POINTL { x: -245, y: 487 };
             let keys = MODIFIERKEYS_FLAGS(0);
+            // Move off a real format before releasing. A stale highlight
+            // must not convert the file or tell Explorer it was copied.
+            target.DragEnter(&object, keys, position, &mut effect)?;
+            target.DragOver(keys, position, &mut effect)?;
+            assert_eq!(effect.0, DROPEFFECT_COPY.0);
+            target.DragOver(keys, center, &mut effect)?;
+            assert_eq!(effect.0, DROPEFFECT_NONE.0);
+            effect = DROPEFFECT_COPY;
+            target.Drop(&object, keys, center, &mut effect)?;
+            assert_eq!(effect.0, DROPEFFECT_NONE.0);
+            assert!(matches!(rx.try_recv()?, Drag::Enter(_)));
+            assert!(matches!(rx.try_recv()?, Drag::Cancel));
+            assert!(rx.try_recv().is_err());
+            effect = DROPEFFECT_COPY;
             target.DragEnter(&object, keys, position, &mut effect)?;
             assert_eq!(effect.0, DROPEFFECT_COPY.0);
             target.DragOver(keys, position, &mut effect)?;
@@ -998,14 +999,14 @@ fn shell_drop_keeps_source_and_screen_position() -> anyhow::Result<()> {
     let Drag::Enter(hover) = rx.try_recv()? else {
         anyhow::bail!("Missing drag enter")
     };
-    let Drag::Drop(files, point) = rx.try_recv()? else {
+    let Drag::Drop(files, format) = rx.try_recv()? else {
         anyhow::bail!("Missing drop")
     };
     assert_eq!(hover, files);
     assert_eq!(files.len(), 1);
     assert_eq!(dunce::canonicalize(&files[0])?, dunce::canonicalize(&file)?);
-    assert_eq!((point.x, point.y), (-245, 301));
-    let settings = Profile::default().quick("webp");
+    assert_eq!(format, "webp");
+    let settings = Profile::default().quick(format);
     let updates = quick::worker(files, settings, Engines::default());
     assert!(
         matches!(updates.recv_timeout(Duration::from_secs(20))?,Update::Item(o) if !o.failed())

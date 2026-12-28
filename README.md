@@ -1,6 +1,6 @@
 # Filee-Rust
 
-Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.3 has no upload service, telemetry or automatic engine downloads.
+Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.4 has no upload service, telemetry or automatic engine downloads.
 
 ![Filee Home and its drop zone](assets/home.png)
 
@@ -10,7 +10,8 @@ Filee-Rust converts files locally from a cursor donut, the desktop batch editor,
 
 - Filee starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Opening the executable again leaves the running instance in the tray.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. Left-click the tray icon to open the drop wheel for 20 seconds without a shortcut.
-- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Filee**. Closing Home returns to the tray. The app creates the main window only when you ask for Home, drop on the wheel center, or launch it with file arguments.
+- Release in the center, between formats, or over the blank rim to cancel. Filee stays in the tray and leaves the batch list untouched.
+- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Filee**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Filee with file arguments.
 - Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Filee is running without administrator privileges.
 - The tray release contains one executable and does not register for automatic startup. The separate **filee.exe** CLI remains available from the full Windows Actions artifact and from source. Use `filee gui` for an explicit Home request.
 
@@ -22,7 +23,7 @@ Filee-Rust converts files locally from a cursor donut, the desktop batch editor,
 
 1. Start Filee. Hold **Ctrl** in Explorer or an X11 file manager, or **Option** in Finder. Start dragging one or more local files. The donut opens near the pointer.
 2. Move onto an output format and release. **Tab** switches pages. Scrolling also changes pages when the system sends wheel events to the overlay. **Esc** cancels the gesture.
-3. The result is saved beside the original by default. On Windows, the popup displays job progress and completion. The native Windows drop target runs independently of the Home queue. Drop in its center to send files to the batch editor.
+3. The result is saved beside the original by default. On Windows, the popup shows progress and completion. Only a drop on a visible format starts a conversion. To cancel after hovering over a format, move back to **Cancel** in the center and release.
 4. To use the same workflow inside the app, drop files on **Home** or click the drop zone to browse. Click a format to convert. Click the center to open **Batch list**. Press **Esc** to dismiss the picker.
 
 ![Choosing an output on the Home donut](assets/picker.png)

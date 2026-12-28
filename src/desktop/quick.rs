@@ -3,8 +3,8 @@
 use super::*;
 use std::time::Instant;
 
-pub(super) fn group(files: &[PathBuf]) -> &'static str {
-    let mut kinds = files.iter().map(|p| catalog::category(&detect(p)));
+fn group(kinds: &[String]) -> &'static str {
+    let mut kinds = kinds.iter().map(|kind| catalog::category(kind));
     let first = kinds.next().unwrap_or("image");
     if kinds.all(|k| k == first) {
         first
@@ -25,7 +25,7 @@ pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> 
     {
         options.push(*k);
     }
-    let group = group(files);
+    let group = group(&kinds);
     if group == "image" {
         let first = if kinds == ["jpg"] {
             [
@@ -213,13 +213,29 @@ pub mod popup {
     use super::*;
     use resvg::{tiny_skia, usvg};
     use std::{
+        collections::VecDeque,
         f32::consts::{FRAC_PI_2, TAU},
         fmt::Write,
+        time::Duration,
     };
     pub const SIZE: f32 = 344.;
     const RADIUS: f32 = 157.;
+    const GAP: f32 = 2.5;
     pub fn target(pos: Pos2, opts: &[&'static str]) -> Option<&'static str> {
-        hit(pos2(SIZE / 2., SIZE / 2.), RADIUS, pos, opts)
+        let center = pos2(SIZE / 2., SIZE / 2.);
+        let format = hit(center, RADIUS, pos, opts)?;
+        // The painted dividers and the blank outer rim also cancel a drop.
+        let v = pos - center;
+        let radius = v.length();
+        let step = TAU / opts.len() as f32;
+        let from_edge = ((v.angle() + FRAC_PI_2).rem_euclid(step) - step / 2.).abs();
+        (radius <= RADIUS && from_edge * radius >= GAP / 2.).then_some(format)
+    }
+
+    // Keep the target stationary and interactive during the short fade.
+    pub fn opacity(elapsed: Duration) -> u8 {
+        let remaining = (1. - elapsed.as_secs_f32() / 0.08).max(0.);
+        255 - (140. * remaining * remaining).round() as u8
     }
     #[derive(PartialEq, Clone, Default, Debug)]
     pub struct View {
@@ -236,6 +252,40 @@ pub mod popup {
             .load_font_data(include_bytes!("../../assets/DejaVuSans-Bold.ttf").to_vec());
         opts
     }
+
+    /// Cache a page's recent hover states in the exact byte order consumed
+    /// by UpdateLayeredWindow. Limit memory on high-DPI monitors.
+    #[derive(Default)]
+    pub struct Frames {
+        size: u32,
+        entries: VecDeque<(View, Vec<u8>)>,
+    }
+    impl Frames {
+        pub fn pixels(
+            &mut self,
+            view: &View,
+            size: u32,
+            fonts: &usvg::Options<'_>,
+        ) -> Option<&[u8]> {
+            if self.size != size {
+                self.entries.clear();
+                self.size = size;
+            }
+            if let Some(index) = self.entries.iter().position(|(v, _)| v == view) {
+                self.entries.swap(0, index);
+            } else {
+                let mut pixels = render(view, size, fonts)?.take();
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+                let limit = (12 * 1024 * 1024 / pixels.len()).clamp(1, 9);
+                self.entries.truncate(limit - 1);
+                self.entries.push_front((view.clone(), pixels));
+            }
+            Some(&self.entries.front()?.1)
+        }
+    }
+
     pub fn render(v: &View, size: u32, fonts: &usvg::Options<'_>) -> Option<tiny_skia::Pixmap> {
         let (bg, fg, edge, muted, accent) = if v.dark {
             ("#212332", "#fafafa", "#373a50", "#bbc0dd", "#756cd0")
@@ -268,7 +318,7 @@ pub mod popup {
                 let mut points = String::new();
                 for (r, dir) in [(if hot { 163. } else { RADIUS }, 1.), (RADIUS * 0.58, -1.)] {
                     for n in 0..=64 {
-                        let theta = a + dir * (n as f32 / 64. - 0.5) * (step - 2.5 / r);
+                        let theta = a + dir * (n as f32 / 64. - 0.5) * (step - GAP / r);
                         write!(points, "{:.2},{:.2} ", theta.cos() * r, theta.sin() * r).ok()?;
                     }
                 }

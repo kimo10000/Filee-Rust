@@ -92,7 +92,7 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
         _ => {}
     };
     let mut window = null_mut();
-    agent(rx, mpsc::channel().1, notify, |hwnd| {
+    agent(rx, mpsc::channel().1, notify, |hwnd, _| {
         window = hwnd;
         tick += 1;
         let mut pointer = quick::Pointer {
@@ -191,16 +191,131 @@ fn background_notices_persist_settings_and_history_without_opening_home() {
 }
 
 #[test]
-fn home_and_batch_are_only_created_on_request() {
+fn home_opens_only_on_explicit_request() {
     let mut app = Desktop::new(vec![], Engines::default());
     assert!(app.background.tx.send(Notice::Open(false)).is_ok());
     assert!(app.wait_for_home().unwrap());
     assert!(app.home);
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("wheel.png");
-    image::RgbImage::new(4, 3).save(&file).unwrap();
-    assert!(app.background.tx.send(Notice::Queue(vec![file])).is_ok());
-    assert!(app.wait_for_home().unwrap());
-    assert!(!app.home);
-    assert_eq!(app.queue.len(), 1);
+    assert!(app.queue.is_empty());
+}
+
+// Exercise actual Shell data and the registered target on a noninteractive
+// Windows runner. Pointer samples are local to the test, including Ctrl.
+#[test]
+fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow::Result<()> {
+    use std::cell::Cell;
+    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
+    use windows_core::HSTRING;
+
+    let _exclusive = INPUT_TEST.lock().unwrap();
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("drag.png");
+    image::RgbImage::new(12, 12).save(&file)?;
+    let original = std::fs::read(&file)?;
+    let (tx, rx) = mpsc::channel();
+    assert!(tx.send((Profile::default(), Engines::default())).is_ok());
+    let mut sender = Some(tx);
+    let mut tick = 0;
+    let completed = Cell::new(false);
+    let notify = |event| match event {
+        Notice::Open(_) => panic!("a drag must never open Home or quit the app"),
+        Notice::AgentStopped(e) | Notice::Problem(e) => panic!("{e}"),
+        Notice::Tray(health) => assert!(health.drop_error.is_none()),
+        Notice::Item(out) => {
+            assert!(!out.failed());
+            assert!(!completed.replace(true), "unexpected second conversion");
+        }
+        _ => {}
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    agent(rx, mpsc::channel().1, notify, |hwnd, target| {
+        assert!(
+            Instant::now() < deadline,
+            "conversion timeout at step {tick}"
+        );
+        tick += 1;
+        let mut pointer = quick::Pointer {
+            at: pos2(350., 300.),
+            modifier: true,
+            ..Default::default()
+        };
+        // SAFETY: All Shell objects and window calls stay on the agent STA.
+        // The local image is the only data object passed to the target.
+        unsafe {
+            match tick {
+                1 | 3 => assert_eq!(IsWindowVisible(hwnd), 0),
+                2 => {
+                    assert_eq!(IsWindowVisible(hwnd), 0);
+                    pointer.down = true;
+                    pointer.press = Some(pointer.at);
+                }
+                4 | 6 | 10 => {
+                    assert_eq!(IsWindowVisible(hwnd), 0, "stale wheel at {tick}");
+                    assert!(!completed.get());
+                    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+                    pointer.down = true;
+                    pointer.press = Some(pos2(245., 300.));
+                }
+                5 => {
+                    // Releasing before Explorer sends a file is a quiet miss.
+                    assert_ne!(IsWindowVisible(hwnd), 0);
+                }
+                13 => {
+                    // Already moved away after releasing on JPG. The Shell
+                    // hasn't delivered Drop yet and the target must stay alive.
+                    pointer.at = pos2(4., 4.);
+                }
+                7..=9 | 11..=12 | 14 => {
+                    assert_ne!(IsWindowVisible(hwnd), 0);
+                    let mut r = RECT::default();
+                    assert_ne!(GetWindowRect(hwnd, &mut r), 0);
+                    let center = POINTL {
+                        x: (r.left + r.right) / 2,
+                        y: (r.top + r.bottom) / 2,
+                    };
+                    let top = POINTL {
+                        x: center.x,
+                        y: r.top + (r.bottom - r.top) * 14 / 100,
+                    };
+                    let pt = if matches!(tick, 8 | 12 | 14) {
+                        top
+                    } else {
+                        center
+                    };
+                    pointer.at = pos2(pt.x as f32, pt.y as f32);
+                    pointer.down = matches!(tick, 7 | 8 | 11);
+                    let mut effect = DROPEFFECT_COPY;
+                    let keys = MODIFIERKEYS_FLAGS(0);
+                    if matches!(tick, 8 | 12) {
+                        target.DragOver(keys, pt, &mut effect).unwrap();
+                        assert_eq!(effect.0, DROPEFFECT_COPY.0);
+                    } else {
+                        let item: IShellItem =
+                            SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)
+                                .unwrap();
+                        let data: IDataObject = item.BindToHandler(None, &BHID_DataObject).unwrap();
+                        if matches!(tick, 7 | 11) {
+                            target.DragEnter(&data, keys, pt, &mut effect).unwrap();
+                        } else {
+                            target.Drop(&data, keys, pt, &mut effect).unwrap();
+                            let expected = if tick == 9 {
+                                DROPEFFECT_NONE
+                            } else {
+                                DROPEFFECT_COPY
+                            };
+                            assert_eq!(effect.0, expected.0);
+                        }
+                    }
+                }
+                _ if completed.get() => drop(sender.take()),
+                _ => {}
+            }
+        }
+        pointer
+    })?;
+    assert!(completed.get());
+    assert_eq!(std::fs::read(&file)?, original);
+    assert!(file.with_extension("jpg").is_file());
+    assert_eq!(std::fs::read_dir(dir.path())?.count(), 2);
+    Ok(())
 }

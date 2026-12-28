@@ -230,7 +230,7 @@ impl Desktop {
                 &painter,
                 o - vec2(0., 12.),
                 Align2::CENTER_CENTER,
-                choice.map_or_else(|| "Add to list".into(), str::to_uppercase),
+                choice.map_or_else(|| "Cancel".into(), str::to_uppercase),
                 16.,
                 t.fg,
                 true,
@@ -266,11 +266,6 @@ impl Desktop {
                         ctx.request_repaint();
                     }
                 });
-            } else if !self.busy() {
-                self.add(files);
-                self.home = false;
-                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
         }
     }

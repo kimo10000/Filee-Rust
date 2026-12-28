@@ -101,7 +101,7 @@ fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
             |notice| {
                 let _ = events.send(notice);
             },
-            |hwnd| {
+            |hwnd, _| {
                 if first {
                     let _ = startup.send(hwnd as isize);
                     first = false;

@@ -19,8 +19,6 @@ pub(super) enum Notice {
     Gesture(bool),
     #[cfg(windows)]
     Open(bool),
-    #[cfg(windows)]
-    Queue(Vec<PathBuf>),
 }
 pub(super) struct Background {
     pub tx: Sender<Notice>,
@@ -105,11 +103,6 @@ impl Desktop {
             };
             match event {
                 Notice::Open(quit) => return Ok(!quit),
-                Notice::Queue(files) => {
-                    self.add(files);
-                    self.home = false;
-                    return Ok(true);
-                }
                 Notice::AgentStopped(error) => anyhow::bail!("Windows tray unavailable. {error}"),
                 Notice::Tray(ref health) => {
                     if health.icon {
@@ -273,20 +266,6 @@ impl Desktop {
                     } else {
                         self.show_home(ctx);
                     }
-                }
-            }
-            #[cfg(windows)]
-            Notice::Queue(paths) => {
-                if let Some(ctx) = _view {
-                    self.show_home(ctx);
-                }
-                if self.busy() {
-                    self.problem(
-                        "The batch is still running. Drop the files again when it finishes.".into(),
-                    );
-                } else {
-                    self.add(paths);
-                    self.home = false;
                 }
             }
         }
