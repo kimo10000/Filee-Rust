@@ -12,6 +12,8 @@ pub(super) enum Notice {
     #[cfg(windows)]
     Tray(gesture::Health),
     #[cfg(windows)]
+    Input(gesture::Trace),
+    #[cfg(windows)]
     AgentStopped(String),
     #[cfg(windows)]
     Gesture(bool),
@@ -165,6 +167,12 @@ impl Desktop {
                 Notice::Problem(msg) => self.problem(msg),
                 Notice::Stopped(root) => {
                     self.background.running.remove(&root);
+                }
+                #[cfg(windows)]
+                Notice::Input(trace) => {
+                    if let Some(tray) = &mut self.tray {
+                        tray.trace = trace;
+                    }
                 }
                 #[cfg(windows)]
                 Notice::Tray(health) => {

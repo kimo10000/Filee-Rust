@@ -8,6 +8,8 @@ fn close_waits_for_shell_and_quit_always_exits() {
     app.tray = Some(Tray {
         send,
         health: None,
+        trace: Trace::default(),
+        manual: mpsc::channel().0,
         stopped: mpsc::channel().1,
     });
     let frame = |app: &mut Desktop, close| {
@@ -65,6 +67,7 @@ fn close_waits_for_shell_and_quit_always_exits() {
 // callback. Feed pointer samples directly, without moving the system mouse.
 #[test]
 fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
+    let _exclusive = INPUT_TEST.lock().unwrap();
     use std::cell::Cell;
     let (send, rx) = mpsc::channel();
     assert!(send.send((Profile::default(), Engines::default())).is_ok());
@@ -88,7 +91,7 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
         _ => {}
     };
     let mut window = null_mut();
-    agent(null_mut(), rx, notify, |hwnd| {
+    agent(null_mut(), rx, mpsc::channel().1, notify, |hwnd| {
         window = hwnd;
         tick += 1;
         let mut pointer = quick::Pointer {

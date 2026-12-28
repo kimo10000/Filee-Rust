@@ -1,9 +1,13 @@
 //! The Windows tray and OLE drop target run on their own STA. Explorer can
 //! perform a complete drag even when the main eframe viewport is hidden.
 use super::*;
+#[cfg(test)]
+mod interaction;
 mod mouse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+static INPUT_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use quick::{
     Trigger,
     popup::{self, View},
@@ -49,13 +53,37 @@ const REOPEN: u32 = WM_APP + 18;
 const ACTION: u32 = WM_APP + 19;
 const PRESS: u32 = WM_APP + 20;
 const RECOVER: u32 = WM_APP + 21;
+const CTRL_PRESS: u32 = WM_APP + 22;
+const CTRL_MOVE: u32 = WM_APP + 23;
+const RELEASE: u32 = WM_APP + 24;
 static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
-pub(super) fn reopen() -> bool {
-    // SAFETY: the class name is a static, terminated wide string.
+fn window_title() -> Vec<u16> {
+    concat!("Filee Rust ", env!("CARGO_PKG_VERSION"), "\0")
+        .encode_utf16()
+        .collect()
+}
+pub(super) fn reopen() -> anyhow::Result<bool> {
+    // SAFETY: class and title are terminated UTF-16 strings. No pointers
+    // cross the process boundary in the reopen message.
     unsafe {
         let hwnd = FindWindowW(CLASS, null());
-        !hwnd.is_null() && PostMessageW(hwnd, REOPEN, 0, 0) != 0
+        if hwnd.is_null() {
+            return Ok(false);
+        }
+        let same_version = FindWindowW(CLASS, window_title().as_ptr());
+        if same_version.is_null() {
+            PostMessageW(hwnd, REOPEN, 0, 0);
+            anyhow::bail!(
+                "Another version is still running. Choose Quit Filee from its tray menu or General, then start version {} again.",
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+        anyhow::ensure!(
+            PostMessageW(same_version, REOPEN, 0, 0) != 0,
+            "Cannot reopen the running copy. Quit it and start Filee normally, without administrator privileges."
+        );
+        Ok(true)
     }
 }
 enum Drag {
@@ -65,14 +93,45 @@ enum Drag {
 }
 #[windows::core::implement(IDropTarget)]
 struct Target(Sender<Drag>);
-fn files(data: Ref<'_, IDataObject>) -> Vec<PathBuf> {
-    let format = FORMATETC {
+fn file_format() -> FORMATETC {
+    FORMATETC {
         cfFormat: CF_HDROP.0,
         dwAspect: DVASPECT_CONTENT.0,
         lindex: -1,
         tymed: TYMED_HGLOBAL.0 as u32,
         ..Default::default()
+    }
+}
+fn shell_paths(object: &IDataObject) -> WinResult<Vec<PathBuf>> {
+    use windows::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{IShellItemArray, SHCreateShellItemArrayFromDataObject, SIGDN_FILESYSPATH},
     };
+    // SAFETY: Keep the shell objects in this STA. Each display name is a
+    // COM allocation which we copy before freeing. Ignore virtual items.
+    unsafe {
+        let array: IShellItemArray = SHCreateShellItemArrayFromDataObject(object)?;
+        let count = array.GetCount()?;
+        if count > 50_000 {
+            return Ok(Vec::new());
+        }
+        let mut paths = Vec::new();
+        for index in 0..count {
+            if let Ok(name) = array.GetItemAt(index)?.GetDisplayName(SIGDN_FILESYSPATH)
+                && !name.is_null()
+            {
+                let path = PathBuf::from(OsString::from_wide(name.as_wide()));
+                CoTaskMemFree(Some(name.0.cast()));
+                if path.is_absolute() {
+                    paths.push(path);
+                }
+            }
+        }
+        Ok(paths)
+    }
+}
+fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
+    let format = file_format();
     let mut paths = vec![];
     // SAFETY: OLE owns the incoming object. Request only CF_HDROP in an
     // HGLOBAL, copy its UTF-16 paths and release the medium exactly once.
@@ -101,6 +160,11 @@ fn files(data: Ref<'_, IDataObject>) -> Vec<PathBuf> {
             }
             ReleaseStgMedium(&mut medium);
         }
+        if paths.is_empty()
+            && let Some(object) = data.as_ref()
+        {
+            paths = shell_paths(object).unwrap_or_default();
+        }
     }
     paths
 }
@@ -122,8 +186,14 @@ impl IDropTarget_Impl for Target_Impl {
         _: &POINTL,
         e: *mut DROPEFFECT,
     ) -> WinResult<()> {
-        let paths = files(data);
-        accept(e, !paths.is_empty());
+        let paths = files(&data);
+        // Shell providers may defer CF_HDROP data until the drop.
+        // SAFETY: the borrowed object and format are valid during DragEnter.
+        let offered = !paths.is_empty()
+            || data
+                .as_ref()
+                .is_some_and(|object| unsafe { object.QueryGetData(&file_format()).is_ok() });
+        accept(e, offered);
         let _ = self.0.send(Drag::Enter(paths));
         Ok(())
     }
@@ -142,7 +212,7 @@ impl IDropTarget_Impl for Target_Impl {
         pt: &POINTL,
         e: *mut DROPEFFECT,
     ) -> WinResult<()> {
-        let paths = files(data);
+        let paths = files(&data);
         accept(e, !paths.is_empty());
         if !paths.is_empty() {
             let _ = self.0.send(Drag::Drop(paths, *pt));
@@ -240,6 +310,12 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
             return 0;
         }
         AppendMenuW(menu, MF_STRING, 1, w!("Open Filee"));
+        AppendMenuW(
+            menu,
+            if available { MF_STRING } else { MF_GRAYED },
+            4,
+            w!("Show drop wheel"),
+        );
         AppendMenuW(
             menu,
             if !available {
@@ -385,9 +461,17 @@ pub(super) struct Health {
     pub icon: bool,
     pub drop_error: Option<String>,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Trace {
+    pub ctrl: bool,
+    pub observer: bool,
+    pub last: &'static str,
+}
 pub(super) struct Tray {
     pub send: Sender<(Profile, Engines)>,
     pub health: Option<Health>,
+    pub trace: Trace,
+    pub manual: Sender<()>,
     stopped: Receiver<()>,
 }
 impl Tray {
@@ -413,6 +497,7 @@ impl Tray {
         let home = h.hwnd.get();
         let ctx = cc.egui_ctx.clone();
         let (send, rx) = mpsc::channel();
+        let (manual, commands) = mpsc::channel();
         let (finished, stopped) = mpsc::channel();
         let _ = send.send((prefs, engines));
         let failed = events.clone();
@@ -423,7 +508,7 @@ impl Tray {
                     let _ = events.send(event);
                     ctx.request_repaint();
                 };
-                if let Err(error) = agent(home as HWND, rx, notify, |_| mouse::sample()) {
+                if let Err(error) = agent(home as HWND, rx, commands, notify, |_| mouse::sample()) {
                     notify(Notice::AgentStopped(format!("{error:#}")));
                 }
                 let _ = finished.send(());
@@ -435,6 +520,8 @@ impl Tray {
         Some(Self {
             send,
             health: None,
+            trace: Trace::default(),
+            manual,
             stopped,
         })
     }
@@ -442,6 +529,7 @@ impl Tray {
 fn agent(
     home: HWND,
     rx: Receiver<(Profile, Engines)>,
+    commands: Receiver<()>,
     notify: impl Fn(Notice),
     mut sample: impl FnMut(HWND) -> quick::Pointer,
 ) -> anyhow::Result<()> {
@@ -468,7 +556,7 @@ fn agent(
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             CLASS,
-            CLASS,
+            window_title().as_ptr(),
             WS_POPUP,
             0,
             0,
@@ -514,18 +602,30 @@ fn agent(
         let mut total = 0;
         let mut failed = false;
         let mut cancel = None::<Arc<std::sync::atomic::AtomicBool>>;
-        let mut origin = None;
+        let mut press = quick::Press::default();
+        let mut preview_until = None;
+        let mut trace = Trace::default();
+        let mut last_trace = None;
         'pump: loop {
+            let mut manual = commands.try_recv().is_ok();
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == RECOVER {
                     health.icon = false;
                     next_retry = Instant::now();
-                } else if msg.message == PRESS {
-                    origin = Some((
-                        pos2(msg.wParam as i32 as f32, msg.lParam as i32 as f32),
-                        Instant::now(),
-                    ));
+                } else if matches!(msg.message, PRESS | CTRL_PRESS | CTRL_MOVE | RELEASE) {
+                    let position = pos2(msg.wParam as i32 as f32, msg.lParam as i32 as f32);
+                    match msg.message {
+                        RELEASE => press = quick::Press::default(),
+                        CTRL_MOVE => press.moved(position, Instant::now()),
+                        _ => {
+                            let armed = msg.message == CTRL_PRESS;
+                            press.begin(position, armed, Instant::now());
+                            if armed {
+                                trace.last = "Ctrl and the mouse button were detected.";
+                            }
+                        }
+                    }
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
                         2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
@@ -535,7 +635,9 @@ fn agent(
                         }
                         _ => 1,
                     };
-                    if action == 2 {
+                    if action == 4 {
+                        manual = true;
+                    } else if action == 2 {
                         prefs.gesture = !prefs.gesture;
                         notify(Notice::Gesture(prefs.gesture));
                     } else if action == 1 || action == 3 {
@@ -597,39 +699,55 @@ fn agent(
             let enabled = prefs.gesture && health.drop_error.is_none();
             if enabled != watching {
                 observer = if enabled {
-                    mouse::Observer::start(hwnd)
+                    mouse::Observer::start(hwnd, threshold)
                 } else {
                     None
                 };
                 watching = enabled;
-                origin = None;
+                press = quick::Press::default();
+                if !enabled {
+                    trigger = Trigger::default();
+                    preview_until = None;
+                }
             }
-            let mut input = if enabled {
+            if manual && health.drop_error.is_none() && job.is_none() {
+                preview_until = Some(now + Duration::from_secs(20));
+            }
+            let mut input = if enabled || preview_until.is_some() {
                 sample(hwnd)
             } else {
                 quick::Pointer::default()
             };
-            // A mouse callback may run just before Windows updates the async
-            // button state. Retain the press for that short transition only.
-            if origin.is_some_and(|(_, t)| now.duration_since(t) > Duration::from_millis(150)) {
-                origin = None;
-            }
-            if input.down
-                && let Some((point, _)) = origin.take()
-            {
-                input.press = Some(point);
+            trace.observer = observer.is_some();
+            trace.ctrl = input.modifier;
+            if enabled && preview_until.is_none() {
+                press.merge(&mut input, now);
             }
             let cursor = POINT {
                 x: input.at.x as i32,
                 y: input.at.y as i32,
             };
             let was = trigger.center;
-            if !enabled {
-                trigger = Trigger::default();
-            } else if job.is_none() && trigger.observe(input, threshold, now) {
+            let mut fresh = input.press.is_some();
+            if let Some(until) = preview_until {
+                if input.escape || now >= until {
+                    preview_until = None;
+                    trigger.cancel();
+                } else if manual {
+                    trigger.show_at(input.at);
+                    fresh = true;
+                } else if trigger.flip(input.tab) {
+                    trigger.turn(choices.len(), 1);
+                }
+            } else if enabled && job.is_none() && trigger.observe(input, threshold, now) {
                 trigger.turn(choices.len(), 1);
             }
-            if trigger.center.is_some() && (was != trigger.center || input.press.is_some()) {
+            if trigger.center.is_some() && (was != trigger.center || fresh) {
+                trace.last = if manual {
+                    "Drop wheel open. Drag a local file onto it."
+                } else {
+                    "Ctrl-drag detected. Waiting for Explorer to send files."
+                };
                 previous = None;
                 incoming.clear();
                 choices.clear();
@@ -642,18 +760,23 @@ fn agent(
                 }
                 match event {
                     Drag::Enter(paths) => {
-                        if paths.is_empty() {
-                            trigger.cancel();
-                            continue;
-                        }
+                        trace.last = if paths.is_empty() {
+                            "Drag received. Waiting for a local file path."
+                        } else {
+                            "Explorer supplied the files. Release over a format."
+                        };
                         if incoming != paths {
                             trigger.page = 0;
                         }
                         choices = quick::choices(&paths, &engines, &prefs);
                         incoming = paths;
                     }
-                    Drag::Leave => {}
+                    Drag::Leave => {
+                        trace.last = "The pointer left the wheel before the drop.";
+                    }
                     Drag::Drop(paths, pt) => {
+                        preview_until = None;
+                        trace.last = "File drop received.";
                         let opts = quick::choices(&paths, &engines, &prefs);
                         let hit =
                             popup::target(bounds.position(pt.x, pt.y), side(&opts, trigger.page));
@@ -680,6 +803,14 @@ fn agent(
                             notify(Notice::Queue(paths));
                         }
                     }
+                }
+            }
+            if was.is_some() && trigger.center.is_none() && job.is_none() {
+                if input.escape {
+                    trace.last = "Wheel closed with Esc.";
+                } else if incoming.is_empty() {
+                    trace.last =
+                        "No local file reached the wheel. Use an extracted file in Explorer.";
                 }
             }
             if let Some(r) = &job {
@@ -752,6 +883,8 @@ fn agent(
                         .ok_or_else(|| std::io::Error::other("Could not render the wheel"))
                         .and_then(|p| bounds.show(hwnd, p.take()));
                     if let Err(error) = drawn {
+                        trace.last = "Windows could not display the wheel.";
+                        preview_until = None;
                         trigger.cancel();
                         ShowWindow(hwnd, SW_HIDE);
                         ShowWindowAsync(home, SW_RESTORE);
@@ -763,6 +896,10 @@ fn agent(
                     ShowWindow(hwnd, SW_HIDE);
                 }
                 previous = view;
+            }
+            if last_trace != Some(trace) {
+                notify(Notice::Input(trace));
+                last_trace = Some(trace);
             }
             MsgWaitForMultipleObjectsEx(
                 0,
@@ -884,11 +1021,29 @@ impl Desktop {
     pub(super) fn windows_controls(&mut self, ui: &Ui, t: Palette, right: f32, y: f32) {
         let ready = self.can_gesture();
         let enabled = self.prefs.gesture;
+        let ctrl = self.tray.as_ref().is_some_and(|tray| tray.trace.ctrl);
         let title = match (ready, enabled) {
+            (true, true) if ctrl => "Ctrl detected",
             (true, true) => "Ctrl + drag on",
             (true, false) => "Ctrl + drag off",
             _ => "Ctrl + drag status",
         };
+        if ready
+            && button(
+                ui,
+                "open-wheel",
+                box_at(right - 419., y - 17., 127., 34.),
+                "Show wheel",
+                "donut",
+                t.field,
+                t.fg,
+            )
+            .on_hover_text("Open the drop wheel for 20 seconds. Drag a file onto it without Ctrl.")
+            .clicked()
+            && let Some(tray) = &self.tray
+        {
+            let _ = tray.manual.send(());
+        }
         if button(
             ui,
             "quick-ctrl",
@@ -952,8 +1107,28 @@ impl Desktop {
                 ui.small(format!(
                     "Explorer drop target unavailable. Retrying. {error}"
                 ));
-            } else if self.prefs.gesture {
-                ui.small("Ctrl + drag is ready. Drag a file in Explorer or on the desktop.");
+            } else if let Some(tray) = &self.tray {
+                let trace = tray.trace;
+                if self.prefs.gesture {
+                    let mode = if trace.observer {
+                        "Mouse monitor active"
+                    } else {
+                        "Using pointer polling"
+                    };
+                    let state = if trace.ctrl {
+                        "Ctrl detected"
+                    } else {
+                        "Hold either Ctrl key to test"
+                    };
+                    ui.small(format!("{mode}  ·  {state}"));
+                }
+                if !trace.last.is_empty() {
+                    ui.small(trace.last);
+                }
+                // SAFETY: IsUserAnAdmin checks membership of the effective token.
+                if unsafe { IsUserAnAdmin() } != 0 {
+                    ui.colored_label(RED, "Filee is running as administrator. Quit it and open normally so Explorer can drop files.");
+                }
             }
         } else if self.tray.is_some() {
             ui.small("Connecting to Windows…");

@@ -285,3 +285,54 @@ fn quick_press_keeps_the_real_origin_and_ctrl_click_is_not_a_drag() {
         "Esc must suppress the rest of this drag"
     );
 }
+
+#[test]
+fn windows_press_retains_ctrl_and_survives_missing_poll() {
+    use quick::{Pointer, Press, Trigger};
+    let mut press = Press::default();
+    let mut trigger = Trigger::default();
+    let now = Instant::now();
+    let at = pos2(-240., 380.);
+    let threshold = vec2(4., 4.);
+    // Ctrl was down at mouse-down, but up before the next button sample.
+    press.begin(at, true, now);
+    let mut input = Pointer {
+        at,
+        ..Default::default()
+    };
+    press.merge(&mut input, now);
+    assert!(input.down && input.modifier);
+    trigger.observe(input, threshold, now);
+    assert!(trigger.center.is_none());
+    let mut movement = Pointer {
+        at: at + vec2(28., 0.),
+        down: true,
+        ..Default::default()
+    };
+    press.merge(&mut movement, now);
+    trigger.observe(movement, threshold, now);
+    assert_eq!(trigger.center, Some(movement.at));
+    // A missed release cannot turn another pointer move into a Ctrl-drag.
+    let mut idle = Pointer::default();
+    press.merge(&mut idle, now + Duration::from_secs(2));
+    assert!(!idle.down && !idle.modifier && idle.press.is_none());
+}
+#[test]
+fn observer_can_open_wheel_even_if_poll_misses_the_movement() {
+    use quick::{Pointer, Press, Trigger};
+    let mut press = Press::default();
+    let now = Instant::now();
+    let mut trigger = Trigger::default();
+    let center = pos2(350., 190.);
+    press.begin(pos2(320., 190.), false, now);
+    press.moved(center, now);
+    let mut sample = Pointer::default();
+    press.merge(&mut sample, now);
+    trigger.observe(sample, vec2(4., 4.), now);
+    assert_eq!(trigger.center, Some(center));
+    trigger.cancel();
+    trigger.show_at(center);
+    assert_eq!(trigger.center, Some(center));
+    assert!(trigger.flip(true));
+    assert!(!trigger.flip(true));
+}

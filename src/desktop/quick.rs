@@ -54,6 +54,51 @@ pub(super) struct Pointer {
     pub escape: bool,
 }
 
+/// Keep the Ctrl state from button-down through the first movement. Windows
+/// updates the asynchronous button flag after calling the mouse observer.
+/// A matching release always finishes the press. Expire a lost release too.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+pub(super) struct Press {
+    origin: Option<Pos2>,
+    armed: bool,
+    until: Option<Instant>,
+    movement: Option<Pos2>,
+}
+#[cfg(any(windows, test))]
+impl Press {
+    pub fn begin(&mut self, origin: Pos2, ctrl: bool, now: Instant) {
+        *self = Self {
+            origin: Some(origin),
+            armed: ctrl,
+            until: Some(now + Duration::from_millis(500)),
+            movement: None,
+        };
+    }
+    pub fn moved(&mut self, point: Pos2, now: Instant) {
+        self.armed = true;
+        self.movement = Some(point);
+        self.until = Some(now + Duration::from_millis(500));
+    }
+    pub fn merge(&mut self, input: &mut Pointer, now: Instant) {
+        if self.until.is_none() {
+            return;
+        }
+        if input.down {
+            self.until = Some(now + Duration::from_millis(180));
+        } else if self.until.is_some_and(|until| now >= until) {
+            *self = Self::default();
+            return;
+        }
+        input.down = true;
+        input.modifier |= self.armed;
+        input.press = self.origin.take();
+        if let Some(point) = self.movement.take() {
+            input.at = point;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Trigger {
     start: Option<Pos2>,
@@ -117,9 +162,21 @@ impl Trigger {
                 self.center = Some(input.at);
             }
         }
-        let flip = input.tab && !self.held_tab;
-        self.held_tab = input.tab;
+        self.flip(input.tab)
+    }
+
+    pub fn flip(&mut self, tab: bool) -> bool {
+        let flip = tab && !self.held_tab;
+        self.held_tab = tab;
         flip && self.center.is_some()
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn show_at(&mut self, center: Pos2) {
+        *self = Self {
+            center: Some(center),
+            ..Default::default()
+        };
     }
     pub fn turn(&mut self, len: usize, delta: isize) {
         let pages = len.div_ceil(8).max(1) as isize;

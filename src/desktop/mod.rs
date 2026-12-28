@@ -121,7 +121,7 @@ fn icon() -> IconData {
 }
 pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
     #[cfg(windows)]
-    if inputs.is_empty() && gesture::reopen() {
+    if inputs.is_empty() && gesture::reopen()? {
         return Ok(());
     }
     let options = eframe::NativeOptions {
