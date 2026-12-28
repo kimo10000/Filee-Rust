@@ -1,8 +1,16 @@
 mod art;
 mod dialogs;
+#[cfg(not(windows))]
+mod floating;
 #[cfg(windows)]
 mod gesture;
+mod home;
 mod panel;
+mod quick;
+mod state;
+use filee_rs::profile::{self, Profile};
+use state::{Background, Notice};
+
 use art::*;
 use eframe::egui::*;
 use filee_rs::{
@@ -27,6 +35,11 @@ enum Dialog {
     Engines,
     Options,
     Formats,
+    General,
+    Toolbar,
+    Presets,
+    Watch,
+    Crop,
 }
 enum Update {
     Item(Outcome),
@@ -49,8 +62,26 @@ struct Desktop {
     max_width: u32,
     max_height: u32,
     search: String,
+    prefs: Profile,
+    background: Background,
+    home: bool,
+    picker: Option<Pos2>,
+    quick_job: bool,
+    save_path: Option<PathBuf>,
+    preset_name: String,
+    preset_message: String,
+    category: String,
+    watch_target: String,
+    recursive: bool,
+    split_parts: bool,
+    crop: Option<home::Crop>,
+    thumbs: home::Thumbnails,
     #[cfg(windows)]
-    overlay: gesture::Gesture,
+    tray: Option<gesture::Tray>,
+    #[cfg(windows)]
+    quit: bool,
+    #[cfg(not(windows))]
+    floating: floating::Floating,
 }
 fn configure(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -87,6 +118,10 @@ fn icon() -> IconData {
     }
 }
 pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    if inputs.is_empty() && gesture::reopen() {
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("Filee  •  Offline converter")
@@ -102,7 +137,9 @@ pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
-            Ok(Box::new(Desktop::new(inputs, e)))
+            let mut app = Desktop::new(inputs, e);
+            app.restore(cc);
+            Ok(Box::new(app))
         }),
     )
     .map_err(|err| {
@@ -150,7 +187,7 @@ impl Desktop {
             results: vec![],
             history: vec![],
             rx: None,
-            dark: true,
+            dark: false,
             page: 0,
             modal: None,
             status: String::new(),
@@ -160,8 +197,26 @@ impl Desktop {
             max_width: 0,
             max_height: 0,
             search: String::new(),
+            prefs: Profile::default(),
+            background: Background::default(),
+            home: inputs.is_empty(),
+            picker: None,
+            quick_job: false,
+            save_path: None,
+            preset_name: String::new(),
+            preset_message: String::new(),
+            category: "image".into(),
+            watch_target: "webp".into(),
+            recursive: false,
+            split_parts: false,
+            crop: None,
+            thumbs: Default::default(),
             #[cfg(windows)]
-            overlay: Default::default(),
+            tray: None,
+            #[cfg(windows)]
+            quit: false,
+            #[cfg(not(windows))]
+            floating: Default::default(),
         };
         app.add(inputs);
         app
@@ -170,31 +225,13 @@ impl Desktop {
         self.rx.is_some()
     }
     fn choices(&self, incoming: &[PathBuf]) -> Vec<&'static str> {
-        if self.queue.is_empty() && incoming.is_empty() {
-            return PREVIEW.to_vec();
-        }
-        let mut kinds = self
-            .queue
-            .iter()
-            .chain(incoming)
-            .map(|p| detect(p))
-            .collect::<Vec<_>>();
-        kinds.sort_unstable();
-        kinds.dedup();
-        let mut options = self.engines.choices(&kinds);
-        if kinds.len() == 1
-            && catalog::PIXELS.contains(&kinds[0].as_str())
-            && let Some(k) = catalog::PIXELS.iter().find(|k| **k == kinds[0])
-        {
-            options.push(*k)
-        }
-        if kinds.iter().all(|k| catalog::category(k) == "image") {
-            let first = ["jpg", "webp", "png", "pdf", "gif", "ico", "bmp", "tiff"];
-            options.sort_by_key(|t| first.iter().position(|v| v == t).unwrap_or(100));
-        }
-        options
+        let mut files = self.queue.clone();
+        files.extend_from_slice(incoming);
+        quick::choices(&files, &self.engines, &self.prefs)
     }
     fn reset_view(&mut self) {
+        self.crop = None;
+        self.settings.crop = None;
         self.results.clear();
         self.status.clear();
         self.error = false;
@@ -208,16 +245,10 @@ impl Desktop {
         }
         self.focus_selected(&choices);
     }
-    fn focus_selected(&mut self, choices: &[&str]) {
-        let per = choices
-            .len()
-            .div_ceil(choices.len().div_ceil(8).max(1))
-            .max(1);
-        self.page = choices
-            .iter()
-            .position(|v| *v == self.settings.target)
-            .unwrap_or(0)
-            / per;
+    fn focus_selected(&mut self, choices: &[&'static str]) {
+        self.page = (0..choices.len().div_ceil(8))
+            .find(|p| side(choices, *p).contains(&self.settings.target.as_str()))
+            .unwrap_or(0);
     }
     fn add(&mut self, inputs: Vec<PathBuf>) {
         if self.busy() {
@@ -244,18 +275,28 @@ impl Desktop {
             self.error = false;
         }
     }
+    fn configured(&self) -> Settings {
+        let mut s = self.settings.clone();
+        s.width = (self.max_width != 0).then_some(self.max_width);
+        s.height = (self.max_height != 0).then_some(self.max_height);
+        s
+    }
     fn start(&mut self) {
         if self.busy() || self.queue.is_empty() {
             return;
         }
-        let mut s = self.settings.clone();
+        let mut s = self.configured();
         s.cancel = Default::default();
         self.settings.cancel = s.cancel.clone();
         if s.target != "pdf" {
             s.merge = false
         }
         if s.target == "pdf" && self.split > 0 {
-            s.split_every = Some(self.split as usize)
+            if self.split_parts {
+                s.split_parts = Some(self.split as usize)
+            } else {
+                s.split_every = Some(self.split as usize)
+            }
         }
         if self.queue.iter().all(|p| detect(p) == "pdf")
             && !self.page_text.trim().is_empty()
@@ -263,32 +304,18 @@ impl Desktop {
         {
             s.pages = Some(self.page_text.clone());
         }
-        if self.max_width != 0 {
-            s.width = Some(self.max_width)
-        }
-        if self.max_height != 0 {
-            s.height = Some(self.max_height)
-        }
-        let files = self.queue.clone();
-        let engines = self.engines.clone();
-        let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
+        self.launch(s, false);
+    }
+    fn launch(&mut self, s: Settings, quick: bool) {
+        self.quick_job = quick;
+        self.settings.cancel = s.cancel.clone();
+        self.rx = Some(quick::worker(self.queue.clone(), s, self.engines.clone()));
         self.status.clear();
-        self.error = false;
         self.results.clear();
-        thread::spawn(move || {
-            let run = || -> anyhow::Result<()> {
-                let paths = batch::expand(&files, true, &s)?;
-                anyhow::ensure!(!paths.is_empty(), "No matching files");
-                batch::run(&paths, &s, &engines, |_, out| {
-                    let _ = tx.send(Update::Item(out.clone()));
-                })?;
-                Ok(())
-            };
-            let _ = tx.send(Update::Done(run().map_err(|e| format!("{e:#}"))));
-        });
+        self.error = false;
     }
     fn poll(&mut self, ctx: &Context) {
+        self.background_events(ctx);
         if let Some(rx) = &self.rx {
             ctx.request_repaint_after(Duration::from_millis(70));
             let mut done = None;
@@ -328,6 +355,13 @@ impl Desktop {
                         if count == 1 { "file" } else { "files" }
                     )
                 };
+                if (self.quick_job || self.prefs.collect) && !self.error {
+                    self.queue.clear();
+                    self.settings.crop = None;
+                    self.home = true;
+                }
+                self.quick_job = false;
+                self.save_profile();
             }
         }
     }
@@ -356,16 +390,19 @@ impl Desktop {
             true,
         );
         let x = r.right() - 28.;
-        glyph(p, pos2(x - 390., y), 18., "shield", t.accent);
-        label(
-            p,
-            pos2(x - 374., y),
-            Align2::LEFT_CENTER,
-            "Local only",
-            13.,
-            t.sub,
-            false,
-        );
+        if button(
+            ui,
+            "home",
+            box_at(x - 396., y - 18., 100., 36.),
+            "Home",
+            "left",
+            t.field,
+            t.fg,
+        )
+        .clicked()
+        {
+            self.home = true;
+        }
         line(p, pos2(x - 284., y - 11.), pos2(x - 284., y + 11.), t.line);
         for (key, icon, title, offset, dialog) in [
             ("history", "history", "History", 266., Dialog::History),
@@ -397,7 +434,8 @@ impl Desktop {
         .on_hover_text("Change theme")
         .clicked()
         {
-            self.dark = !self.dark
+            self.dark = !self.dark;
+            self.save_profile();
         }
         line(
             p,
@@ -593,6 +631,13 @@ impl Desktop {
         } else {
             &dropped
         };
+        if self.home {
+            self.home_view(ctx, t, dropped, !hovered.is_empty());
+            if self.modal.is_some() {
+                self.dialogs(ctx, t, &self.choices(&[]));
+            }
+            return;
+        }
         let titles = self.choices(incoming);
         let available = self.choices(&[]);
         let mut hot = None;
@@ -628,15 +673,26 @@ impl Desktop {
         if self.modal.is_some() {
             self.dialogs(ctx, t, &available)
         }
-        #[cfg(windows)]
-        self.gesture(ctx, t);
     }
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        self.draw(ctx)
+        self.draw(ctx);
+        #[cfg(not(windows))]
+        self.floating_view(ctx);
+        #[cfg(windows)]
+        if !self.quit
+            && self.prefs.tray
+            && self.tray.as_ref().is_some_and(|tray| tray.active)
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.save_profile();
+        self.background.stop_all();
         self.settings.cancel.store(true, Ordering::Relaxed)
     }
 }

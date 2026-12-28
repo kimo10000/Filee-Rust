@@ -255,6 +255,7 @@ pub fn assemble(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> R
             let sub = Settings {
                 merge: false,
                 split_every: None,
+                split_parts: None,
                 pages: None,
                 ..s.clone()
             };
@@ -272,18 +273,25 @@ pub fn assemble(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> R
         doc.objects.append(&mut part.objects);
     }
     let mut result = vec![];
-    if let Some(size) = s.split_every {
-        for (n, group) in pages.chunks(size).enumerate() {
-            s.active()?;
-            let start = n * size + 1;
-            let suffix = if group.len() == 1 {
-                format!("_p{start}")
-            } else {
-                format!("_p{start}-{}", start + group.len() - 1)
-            };
-            let dst = work.join(format!("out{suffix}.pdf"));
-            finish(doc.clone(), root, group.to_vec(), &dst)?;
-            result.push((suffix, dst))
+    if s.split_every.is_some() || s.split_parts.is_some() {
+        let count = s.split_parts.unwrap_or(1).min(pages.len()).max(1);
+        let mut offset = 0;
+        for n in 0..count {
+            let len = pages.len() / count + usize::from(n < pages.len() % count);
+            let block = &pages[offset..offset + len];
+            for group in block.chunks(s.split_every.unwrap_or(len.max(1))) {
+                s.active()?;
+                let start = offset + 1;
+                offset += group.len();
+                let suffix = if group.len() == 1 {
+                    format!("_p{start}")
+                } else {
+                    format!("_p{start}-{}", start + group.len() - 1)
+                };
+                let dst = work.join(format!("out{suffix}.pdf"));
+                finish(doc.clone(), root, group.to_vec(), &dst)?;
+                result.push((suffix, dst))
+            }
         }
     } else {
         let dst = work.join("merged.pdf");

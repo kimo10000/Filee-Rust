@@ -289,6 +289,102 @@ fn aliases_and_dependency_gating() {
     let e = Engines::default();
     assert_eq!(catalog::route("mp4", "mp3", &e).unwrap_err(), "ffmpeg");
     assert!(catalog::route("pdf", "png", &e).is_ok());
-    assert!(!e.choices(&["csv".into(), "txt".into()]).contains(&"jpg"));
+    assert!(e.choices(&["csv".into(), "txt".into()]).contains(&"jpg"));
+    assert!(!e.choices(&["png".into(), "wav".into()]).contains(&"jpg"));
     assert!(e.choices(&["csv".into(), "txt".into()]).contains(&"pdf"));
+}
+
+#[test]
+fn crop_is_relative_and_precedes_rotation() {
+    let tmp = tempdir().unwrap();
+    let src = tmp.path().join("image.png");
+    make_image(&src);
+    let mut s = config("png");
+    s.crop = Some([0.25, 0., 0.75, 0.5]);
+    s.rotate = 90;
+    let dest = one(s.clone(), &src);
+    assert_eq!(image::image_dimensions(dest).unwrap(), (16, 32));
+    assert_eq!(image::image_dimensions(&src).unwrap(), (64, 32));
+    s.crop = Some([0., 0.5, 1., 0.1]);
+    assert!(s.check().is_err());
+}
+#[test]
+fn split_evenly_and_package_pdf_pages() {
+    let tmp = tempdir().unwrap();
+    let files = (1..=5)
+        .map(|n| {
+            let path = tmp.path().join(format!("book-{n}.txt"));
+            fs::write(&path, n.to_string()).unwrap();
+            path
+        })
+        .collect::<Vec<_>>();
+    let mut s = config("pdf");
+    s.merge = true;
+    let pdf = results(s, &files)[0].outputs[0].clone();
+    let mut s = config("pdf");
+    s.split_parts = Some(2);
+    let split = results(s.clone(), std::slice::from_ref(&pdf));
+    let sizes = split[0]
+        .outputs
+        .iter()
+        .map(|p| lopdf::Document::load(p).unwrap().get_pages().len())
+        .collect::<Vec<_>>();
+    assert_eq!(sizes, [3, 2]);
+    s.zip = true;
+    let dest = one(s, &pdf);
+    let mut zip = zip::ZipArchive::new(File::open(dest).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    assert_eq!(zip.by_index(0).unwrap().name(), "book-1_merged_p1-3.pdf");
+    assert_eq!(zip.by_index(1).unwrap().name(), "book-1_merged_p4-5.pdf");
+}
+#[test]
+fn native_book_rtf_and_document_images() {
+    let tmp = tempdir().unwrap();
+    let src = tmp.path().join("notes.txt");
+    fs::write(&src, "One {book}\nصباح الخير\nTwo & three").unwrap();
+    let epub = one(config("epub"), &src);
+    let mut zip = zip::ZipArchive::new(File::open(&epub).unwrap()).unwrap();
+    let first = zip.by_index(0).unwrap();
+    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+    let read = fs::read_to_string(one(config("txt"), &epub)).unwrap();
+    assert!(read.contains("صباح الخير") && read.contains("Two & three"));
+    let rtf = fs::read_to_string(one(config("rtf"), &src)).unwrap();
+    assert!(rtf.starts_with(r"{\rtf1") && rtf.contains(r"\{book\}") && rtf.contains(r"\u"));
+    let docx = one(config("docx"), &src);
+    let png = one(config("png"), &docx);
+    assert!(image::image_dimensions(png).unwrap().0 > 500);
+}
+#[test]
+fn profiles_are_reusable_and_do_not_restore_destructive_options() {
+    use filee_rs::profile::Profile;
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("profile.json");
+    let mut profile = Profile::default();
+    let mut s = config("webp");
+    s.quality = 59;
+    s.width = Some(1180);
+    s.conflict = Conflict::Overwrite;
+    s.cancel.store(true, Ordering::Relaxed);
+    s.crop = Some([0., 0., 0.5, 0.5]);
+    profile.add("Portfolio", &s).unwrap();
+    assert!(profile.add("portfolio", &s).is_err());
+    profile.shortcuts.insert("webp".into(), "Portfolio".into());
+    profile.history.push(Outcome {
+        source: "sample.jpg".into(),
+        outputs: vec!["sample.webp".into()],
+        state: "done".into(),
+        error: None,
+    });
+    profile.save(&path).unwrap();
+    let p = Profile::load(&path).unwrap();
+    let quick = p.quick("webp");
+    assert_eq!(quick.width, Some(1180));
+    assert_eq!(quick.quality, 59);
+    assert_eq!(quick.conflict, Conflict::Number);
+    assert!(quick.crop.is_none() && !quick.cancel.load(Ordering::Relaxed));
+    assert_eq!(p.history.len(), 1);
+    profile.remember = false;
+    profile.save(&path).unwrap();
+    assert!(Profile::load(&path).unwrap().history.is_empty());
 }

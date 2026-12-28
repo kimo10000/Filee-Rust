@@ -46,6 +46,7 @@ fn drop_queue_click_and_convert() {
     let ctx = Context::default();
     configure(&ctx);
     let mut app = Desktop::new(vec![], Engines::default());
+    app.home = false;
     frame(&ctx, &mut app, vec![], vec![]);
     frame(
         &ctx,
@@ -70,7 +71,7 @@ fn drop_queue_click_and_convert() {
     click(&ctx, &mut app, pos2(900., 130.));
     assert!(app.queue.is_empty());
     click(&ctx, &mut app, pos2(1044., 34.));
-    assert!(!app.dark);
+    assert!(app.dark);
 }
 #[test]
 fn direct_drop_uses_incoming_formats() {
@@ -80,6 +81,7 @@ fn direct_drop_uses_incoming_formats() {
     let ctx = Context::default();
     configure(&ctx);
     let mut app = Desktop::new(vec![], Engines::default());
+    app.home = false;
     frame(&ctx, &mut app, vec![], vec![]);
     let choices = app.choices(std::slice::from_ref(&src));
     let target = choices[0];
@@ -116,4 +118,109 @@ fn sectors_and_pages_cover_every_target() {
         }
         assert_eq!(all, formats)
     }
+}
+
+#[test]
+fn home_pick_repeat_and_cancel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("drop.png");
+    image::RgbImage::new(12, 9).save(&src).unwrap();
+    let ctx = Context::default();
+    configure(&ctx);
+    let mut app = Desktop::new(vec![], Engines::default());
+    assert!(app.home);
+    let drop_file = |app: &mut Desktop| {
+        frame(
+            &ctx,
+            app,
+            vec![Event::PointerMoved(pos2(620., 330.))],
+            vec![DroppedFile {
+                path: Some(src.clone()),
+                ..Default::default()
+            }],
+        );
+        assert!(app.picker.is_some());
+        frame(&ctx, app, vec![], vec![]);
+    };
+    for i in 1..=2 {
+        drop_file(&mut app);
+        click(&ctx, &mut app, pos2(620., 188.));
+        complete(&ctx, &mut app);
+        assert!(app.home && app.queue.is_empty() && app.picker.is_none());
+        assert_eq!(app.history.len(), i);
+    }
+    assert!(src.with_extension("jpg").exists());
+    assert!(tmp.path().join("drop (2).jpg").exists());
+    drop_file(&mut app);
+    click(&ctx, &mut app, pos2(32., 48.));
+    assert!(app.queue.is_empty() && app.home && !app.busy());
+    app.prefs.collect = true;
+    app.home_add(vec![src], pos2(300., 300.));
+    assert!(!app.home && app.picker.is_none());
+}
+#[test]
+fn trigger_requires_motion_debounces_tab_and_resets() {
+    let mut trigger = quick::Trigger::default();
+    let now = Instant::now();
+    let at = pos2(-440., 210.);
+    trigger.sample(at, true, false, false, now);
+    trigger.sample(at + vec2(1., 1.), true, false, false, now);
+    assert!(trigger.center.is_none());
+    let moved = at + vec2(40., 20.);
+    assert!(trigger.sample(moved, true, true, false, now));
+    assert_eq!(trigger.center, Some(moved));
+    assert!(!trigger.sample(at, true, true, false, now));
+    trigger.turn(19, -1);
+    assert_eq!(trigger.page, 2);
+    trigger.turn(19, 1);
+    assert_eq!(trigger.page, 0);
+    trigger.sample(at, false, false, false, now);
+    assert!(trigger.center.is_some());
+    trigger.sample(at, false, false, false, now + Duration::from_millis(310));
+    assert!(trigger.center.is_none());
+    trigger.sample(at, true, false, false, now);
+    trigger.sample(moved, true, false, false, now);
+    trigger.sample(moved, true, false, true, now);
+    trigger.sample(at, true, false, false, now);
+    assert!(trigger.center.is_none());
+}
+#[test]
+fn native_popup_renders_and_hit_tests_agree() {
+    use quick::popup::*;
+    let fonts = fonts();
+    let mut view = View {
+        options: PREVIEW.to_vec(),
+        hot: Some("png"),
+        caption: "1 JPG".into(),
+        hint: "Tab   1 / 3".into(),
+        ..Default::default()
+    };
+    assert_eq!(target(pos2(172., 46.), &view.options), view.hot);
+    assert_eq!(target(pos2(172., 172.), &view.options), None);
+    for scale in [1., 1.5, 2.] {
+        let img = render(&view, (SIZE * scale) as u32, &fonts).unwrap();
+        assert_eq!(img.pixel(0, 0).unwrap().alpha(), 0);
+        assert_eq!(
+            img.pixel((172. * scale) as u32, (30. * scale) as u32)
+                .unwrap()
+                .red(),
+            117
+        );
+    }
+    view.progress = Some(50);
+    assert!(render(&view, SIZE as u32, &fonts).is_some())
+}
+#[test]
+fn independent_quick_drop_respects_pins_and_multi_file_compatibility() {
+    let mut prefs = Profile::default();
+    prefs
+        .order
+        .insert("image".into(), vec!["avif".into(), "pdf".into()]);
+    let engines = Engines::default();
+    let mut files = vec![PathBuf::from("one.png")];
+    assert_eq!(quick::choices(&files, &engines, &prefs)[0], "avif");
+    files.push("two.pdf".into());
+    files.push("three.wav".into());
+    let options = quick::choices(&files, &engines, &prefs);
+    assert!(!options.contains(&"avif") && !options.contains(&"pdf") && options.contains(&"zip"));
 }

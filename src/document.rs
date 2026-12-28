@@ -227,6 +227,8 @@ pub fn write_text(text: &str, dst: &Path, s: &Settings) -> Result<()> {
         "pdf" => pdf::text(text, dst)?,
         "docx" => docx(text, dst)?,
         "odt" => odt(text, dst)?,
+        "epub" => epub(text, dst)?,
+        "rtf" => rtf(text, dst)?,
         "html" => fs::write(
             dst,
             html("Document", &format!("<pre>{}</pre>", escape(text))),
@@ -264,4 +266,82 @@ pub fn convert(src: &Path, dst: &Path, s: &Settings) -> Result<()> {
         return write_text(&plain(&text, true)?, dst, s);
     }
     write_text(&text, dst, s)
+}
+
+/// Write a single reflowable chapter. The EPUB mimetype must be the first
+/// member of the container and stored without compression.
+fn epub(text: &str, path: &Path) -> Result<()> {
+    let mut zip = ZipWriter::new(File::create(path)?);
+    zip.start_file(
+        "mimetype",
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+    )?;
+    zip.write_all(b"application/epub+zip")?;
+    entry(
+        &mut zip,
+        "META-INF/container.xml",
+        r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+    )?;
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let title = escape(
+        &text
+            .lines()
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or("Document")
+            .chars()
+            .take(120)
+            .collect::<String>(),
+    );
+    entry(
+        &mut zip,
+        "book.opf",
+        &format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="book">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title><dc:language>und</dc:language><dc:identifier id="book">filee-{id}</dc:identifier></metadata>
+<manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="doc" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine toc="toc"><itemref idref="doc"/></spine></package>"#
+        ),
+    )?;
+    entry(
+        &mut zip,
+        "toc.ncx",
+        &format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+<head><meta name="dtb:uid" content="filee-{id}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>
+<docTitle><text>{title}</text></docTitle><navMap><navPoint id="chapter" playOrder="1"><navLabel><text>{title}</text></navLabel><content src="chapter.xhtml"/></navPoint></navMap></ncx>"#
+        ),
+    )?;
+    zip.start_file("chapter.xhtml", SimpleFileOptions::default())?;
+    write!(
+        zip,
+        r#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body>"#
+    )?;
+    for line in text.lines() {
+        write!(zip, "<p>{}</p>", escape(line))?;
+    }
+    zip.write_all(b"</body></html>")?;
+    zip.finish()?;
+    Ok(())
+}
+
+fn rtf(text: &str, path: &Path) -> Result<()> {
+    let mut file = std::io::BufWriter::new(File::create(path)?);
+    file.write_all(br"{\rtf1\ansi\uc1 ")?;
+    for unit in text.encode_utf16() {
+        match unit {
+            10 => file.write_all(br"\par ")?,
+            13 => {}
+            9 => file.write_all(br"\tab ")?,
+            92 | 123 | 125 => file.write_all(&[b'\\', unit as u8])?,
+            32..=126 => file.write_all(&[unit as u8])?,
+            other => write!(file, r"\u{}?", other as i16)?,
+        }
+    }
+    file.write_all(b"}")?;
+    file.flush()?;
+    Ok(())
 }

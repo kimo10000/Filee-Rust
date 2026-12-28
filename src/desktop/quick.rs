@@ -1,0 +1,206 @@
+//! Shared by the Home picker and platform drop targets. Never include the
+//! user's pending Home list when choosing formats for an external drag.
+use super::*;
+use std::time::Instant;
+
+pub(super) fn group(files: &[PathBuf]) -> &'static str {
+    let mut kinds = files.iter().map(|p| catalog::category(&detect(p)));
+    let first = kinds.next().unwrap_or("image");
+    if kinds.all(|k| k == first) {
+        first
+    } else {
+        "mixed"
+    }
+}
+pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> Vec<&'static str> {
+    if files.is_empty() {
+        return PREVIEW.to_vec();
+    }
+    let mut kinds = files.iter().map(|p| detect(p)).collect::<Vec<_>>();
+    kinds.sort_unstable();
+    kinds.dedup();
+    let mut options = engines.choices(&kinds);
+    if kinds.len() == 1
+        && let Some(k) = catalog::PIXELS.iter().find(|k| **k == kinds[0])
+    {
+        options.push(*k);
+    }
+    let group = group(files);
+    if group == "image" {
+        let first = if kinds == ["jpg"] {
+            [
+                "png", "webp", "pdf", "jpg", "ico", "bmp", "tiff", "avif", "gif",
+            ]
+        } else {
+            [
+                "jpg", "webp", "pdf", "png", "ico", "bmp", "tiff", "avif", "gif",
+            ]
+        };
+        options.sort_by_key(|t| first.iter().position(|v| v == t).unwrap_or(100));
+    }
+    if let Some(order) = prefs.order.get(group) {
+        options.sort_by_key(|t| order.iter().position(|v| v == t).unwrap_or(usize::MAX));
+    }
+    options
+}
+
+#[derive(Default)]
+pub(super) struct Trigger {
+    start: Option<Pos2>,
+    pub center: Option<Pos2>,
+    pub page: usize,
+    released: Option<Instant>,
+    held_tab: bool,
+    blocked: bool,
+}
+impl Trigger {
+    /// Keep the target alive briefly after button-up. Some window systems
+    /// post the drop on the following iteration of the event loop.
+    pub fn sample(&mut self, pt: Pos2, held: bool, tab: bool, esc: bool, now: Instant) -> bool {
+        if !held {
+            self.start = None;
+            self.blocked = false;
+            if self.center.is_some()
+                && now.duration_since(*self.released.get_or_insert(now))
+                    > Duration::from_millis(280)
+            {
+                *self = Self::default();
+            }
+        } else if esc {
+            self.cancel();
+        } else if !self.blocked {
+            self.released = None;
+            let from = *self.start.get_or_insert(pt);
+            if self.center.is_none() && pt.distance(from) > 7. {
+                self.center = Some(pt);
+            }
+        }
+        let flip = tab && !self.held_tab;
+        self.held_tab = tab;
+        flip && self.center.is_some()
+    }
+    pub fn turn(&mut self, len: usize, delta: isize) {
+        let pages = len.div_ceil(8).max(1) as isize;
+        self.page = (self.page as isize + delta).rem_euclid(pages) as usize;
+    }
+    pub fn cancel(&mut self) {
+        *self = Self {
+            blocked: true,
+            ..Default::default()
+        }
+    }
+}
+
+pub(super) fn worker(files: Vec<PathBuf>, s: Settings, engines: Engines) -> Receiver<Update> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let run = || -> anyhow::Result<()> {
+            let paths = batch::expand(&files, true, &s)?;
+            anyhow::ensure!(!paths.is_empty(), "No matching files");
+            batch::run(&paths, &s, &engines, |_, out| {
+                let _ = tx.send(Update::Item(out.clone()));
+            })?;
+            Ok(())
+        };
+        let _ = tx.send(Update::Done(run().map_err(|e| format!("{e:#}"))));
+    });
+    rx
+}
+
+// The native overlay is a per-pixel-alpha drop target. Keep its drawing code
+// platform independent so its geometry and text rendering can be tested on Linux.
+#[cfg(any(windows, test))]
+pub mod popup {
+    use super::*;
+    use resvg::{tiny_skia, usvg};
+    use std::{
+        f32::consts::{FRAC_PI_2, TAU},
+        fmt::Write,
+    };
+    pub const SIZE: f32 = 344.;
+    const RADIUS: f32 = 157.;
+    pub fn target(pos: Pos2, opts: &[&'static str]) -> Option<&'static str> {
+        hit(pos2(SIZE / 2., SIZE / 2.), RADIUS, pos, opts)
+    }
+    #[derive(PartialEq, Clone, Default, Debug)]
+    pub struct View {
+        pub dark: bool,
+        pub options: Vec<&'static str>,
+        pub hot: Option<&'static str>,
+        pub caption: String,
+        pub hint: String,
+        pub progress: Option<u32>,
+    }
+    pub fn fonts() -> usvg::Options<'static> {
+        let mut opts = usvg::Options::default();
+        opts.fontdb_mut()
+            .load_font_data(include_bytes!("../../assets/DejaVuSans-Bold.ttf").to_vec());
+        opts
+    }
+    pub fn render(v: &View, size: u32, fonts: &usvg::Options<'_>) -> Option<tiny_skia::Pixmap> {
+        let (bg, fg, edge, muted, accent) = if v.dark {
+            ("#212332", "#fafafa", "#373a50", "#bbc0dd", "#756cd0")
+        } else {
+            ("#ffffff", "#282637", "#ecebf3", "#65627d", "#756bcb")
+        };
+        let mut svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="344" height="344" viewBox="-172 -172 344 344"><g font-family="DejaVu Sans" font-weight="700" text-anchor="middle" fill="{fg}">"#
+        );
+        let text = |s: &mut String, x: f32, y: f32, font: i32, color: &str, msg: &str| {
+            let safe = msg
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let _ = write!(
+                s,
+                r#"<text x="{x}" y="{y}" fill="{color}" font-size="{font}">{safe}</text>"#
+            );
+        };
+        if let Some(percent) = v.progress {
+            let dash = 2. * std::f32::consts::PI * 56. * percent.min(100) as f32 / 100.;
+            write!(svg,r#"<circle r="69" fill="{bg}"/><circle r="56" stroke="{edge}" stroke-width="6" fill="none"/><circle r="56" stroke="{accent}" stroke-width="6" fill="none" stroke-dasharray="{dash} 400" transform="rotate(-90)" stroke-linecap="round"/>"#).ok()?;
+        } else {
+            write!(svg, r#"<circle r="159" fill="{bg}"/>"#).ok()?;
+            let step = TAU / v.options.len().max(1) as f32;
+            for (i, key) in v.options.iter().enumerate() {
+                let a = i as f32 * step - FRAC_PI_2;
+                let hot = Some(*key) == v.hot;
+                let color = if hot { accent } else { edge };
+                let mut points = String::new();
+                for (r, dir) in [(if hot { 163. } else { RADIUS }, 1.), (RADIUS * 0.58, -1.)] {
+                    for n in 0..=64 {
+                        let theta = a + dir * (n as f32 / 64. - 0.5) * (step - 2.5 / r);
+                        write!(points, "{:.2},{:.2} ", theta.cos() * r, theta.sin() * r).ok()?;
+                    }
+                }
+                write!(svg, r#"<polygon points="{points}" fill="{color}"/>"#).ok()?;
+                text(
+                    &mut svg,
+                    124. * a.cos(),
+                    124. * a.sin() + 5.,
+                    if key.len() > 5 { 11 } else { 14 },
+                    if hot { "white" } else { fg },
+                    &key.to_uppercase(),
+                );
+            }
+        }
+        text(
+            &mut svg,
+            0.,
+            -1.,
+            if v.progress.is_some() { 15 } else { 17 },
+            fg,
+            &v.caption,
+        );
+        text(&mut svg, 0., 20., 11, muted, &v.hint);
+        svg.push_str("</g></svg>");
+        let tree = usvg::Tree::from_str(&svg, fonts).ok()?;
+        let mut pixels = tiny_skia::Pixmap::new(size, size)?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(size as f32 / SIZE, size as f32 / SIZE),
+            &mut pixels.as_mut(),
+        );
+        Some(pixels)
+    }
+}

@@ -1,25 +1,37 @@
 # Filee-Rust
 
-An independent Rust implementation of the local conversion workflow from [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). Version 0.1.0 shares one conversion library between the native desktop app and the command line. The app processes local files, has no upload service and does not download engines or send telemetry.
+Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.0 has no upload service, telemetry or automatic engine downloads.
 
-![Desktop view of a mixed image batch](assets/desktop.png)
+![Filee Home and its drop zone](assets/home.png)
 
-## Run the portable release
+## Start Filee
 
-**Windows 10 or 11, x64** — Extract the entire ZIP and open `filee-desktop.exe`. Keep `filee.exe` in the same folder. The launcher starts that program without opening a terminal. For PowerShell commands use `.\filee.exe`. These binaries are unsigned. They were cross-compiled from Linux and have not been run on Windows.
+**Windows 10 or 11, x64** — Extract the entire ZIP and open **filee-desktop.exe**. Keep **filee.exe** alongside it. The launcher starts the converter without a terminal. The portable build is unsigned. For PowerShell commands use `.\filee.exe`. Once Filee has registered its tray icon, closing Home keeps the converter available. Click its tray icon to reopen Home. Right-click to toggle Ctrl + drag or quit. Turn this behavior off in **General**.
 
-**Linux, x86-64** — Extract the tarball and run `./filee` from the extracted folder. The supplied build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. On a server use the command line. Build from source for older distributions.
+**Linux** — Run `./filee` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
 
-## Convert files
+**macOS** — Run `./filee` from a local build or the macOS Actions artifact. Use Option in place of Ctrl for the global drag gesture. On Linux or macOS, after extracting an Actions ZIP, run `chmod +x filee` if needed.
 
-1. Drop files in the middle of the wheel or choose **Browse files**. Filee shows compatible targets for the entire queue. Dragging a local file directly onto a wheel segment starts the conversion immediately when the platform reports the pointer position.
-2. Select an output on the wheel. Use Tab, the mouse wheel or the arrows for additional pages. The **Convert to** field opens a searchable list. The empty wheel shows example targets.
-3. Set **Save to** and **Options**, then press **Convert files** or Ctrl+Enter. On macOS use Cmd+Enter. Ctrl+O or Cmd+O opens the file picker.
-4. Click the saved count to reveal the folder. **History** lists the last 60 jobs in the current session, including errors. Closing the app clears that list and resets the controls.
+## Drop a file on a format
 
-Select PDF with multiple inputs to enable **Merge into one PDF**. Reorder items with the row arrows before merging. **Folder** adds a directory for archiving. To convert all the files inside a directory use the CLI.
+1. Start Filee. Hold **Ctrl** in Explorer or an X11 file manager, or **Option** in Finder. Start dragging one or more local files. The donut opens near the pointer.
+2. Move onto an output format and release. **Tab** switches pages. Scrolling also changes pages when the system sends wheel events to the overlay. **Esc** cancels the gesture.
+3. The result is saved beside the original by default. On Windows, the popup displays job progress and completion. The native Windows drop target runs independently of the Home queue. Drop in its center to send files to the batch editor.
+4. To use the same workflow inside the app, drop files on **Home** or click the drop zone to browse. Click a format to convert. Click the center to open **Batch list**. Press **Esc** to dismiss the picker.
 
-On Windows, **Options** contains an experimental Ctrl+drag wheel. Enable it and keep Filee open with an empty queue. Hold Ctrl, drag files in Explorer and release on a format. Dropping in the middle adds them to the main queue. The option resets when Filee closes. Multi-monitor scaling and Explorer drag handling have not been verified on a Windows machine.
+![Choosing an output on the Home donut](assets/picker.png)
+
+## Batch jobs and settings
+
+- **Batch list** queues files for editing. Use the row arrows to change order. Select PDF with multiple files to merge them. Use **Crop** on a single supported image to draw a crop or choose a centered ratio. **Options** sets image size, rotation, grayscale, PDF range, split size or part count, DPI, output ZIP and file conflicts. Choose **Save to**, then **Convert files** or Ctrl+Enter (Cmd+Enter on macOS).
+- **General** enables list collection for Home drops. Collected lists clear on success. Turn off recent history storage to keep records only in memory. **Clear** removes records without touching outputs.
+- **Donut toolbar** lets you rearrange formats for each input category by dragging or using the arrows. Only compatible targets are shown during a drop.
+- **Presets** saves a named target, quality, dimensions, rotation, grayscale, DPI and destination. Select **Quick** to use it for that format on the donut. Use the same name with `filee convert --preset`. Presets omit batch page ranges, split, merge, ZIP, crop, and replacement of existing files.
+- **Watch folders** automatically converts new or changed files after they settle for two seconds. Each watch writes into its own `converted` subfolder and resumes when Filee starts. It leaves the original files in place.
+- **Recent conversions** displays thumbnails for supported images. Open the result or reveal its folder. **History** includes errors and individual page outputs.
+- Filee saves preferences, watch rules and up to 60 recent jobs locally in `Filee-Rust/settings.json` under the system configuration folder (`%APPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`, or `~/Library/Application Support`).
+
+![Batch editor with three inputs](assets/desktop.png)
 
 ## CLI examples
 
@@ -33,6 +45,10 @@ filee convert photos --recursive --preset web-small
 filee convert a.jpg b.png notes.txt --to pdf --merge
 filee convert report.pdf --to png --pages "1-4,8" --dpi 160
 filee convert report.pdf --to pdf --pages "odd reverse" --split-every 2
+filee convert report.pdf --to pdf --split-parts 3 --zip
+filee convert scans --to pdf --merge --sort name
+filee convert photo.heic --to avif --quality 85
+filee convert notes.txt --to epub
 filee convert table.csv --to xlsx
 filee convert report.docx --to txt --json
 filee convert movie.mp4 --to mp3
@@ -54,10 +70,10 @@ The watcher waits for new or changed files to settle and mirrors subfolders into
 
 | Input | Output and limits |
 | --- | --- |
-| PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, QOI, TGA, PPM, PGM, PAM, farbfeld, HDR | Convert between the listed formats or to PDF. Also reads SVG, SVGZ, DDS and PBM. SVG and SVGZ can be repacked. Raster output uses one frame or layer. EXIF orientation is applied. JPEG and image PDFs use a white background under transparency. |
-| PDF | Render selected pages to images, extract a text layer into TXT, DOCX, ODT, Markdown or HTML, merge, reorder, split and export page ranges. Page numbers start at 1. Image-only scans need OCR for text. Encrypted PDFs are unsupported. Rebuilt PDFs can lose bookmarks, forms and document-level metadata. |
-| Text, Markdown, HTML, logs and common source files | Text, HTML, basic DOCX, ODT and PDF. Markdown tables and headings render in HTML. Text input uses UTF-8. A bundled DejaVu Sans font supports Latin and Arabic. Glyph coverage is limited to that font. |
-| DOCX, PPTX, ODT, ODP, HWPX, EPUB | Extract paragraphs and reflow the text into another document. Complex layout, embedded graphics, styles and exact reading order can be lost. |
+| PNG, JPEG, WebP, HEIC/HEIF, AVIF, GIF, BMP, TIFF, ICO, QOI, TGA, PPM, PGM, PAM, farbfeld, HDR | Convert between the listed formats or to PDF. HEIF input uses the primary image and HEIC output uses the HEIC extension. Also reads SVG, SVGZ, DDS and PBM. SVG and SVGZ can be repacked. Raster output uses one frame or layer. EXIF orientation is applied. JPEG and image PDFs use a white background under transparency. |
+| PDF | Render selected pages to images, extract a text layer into TXT, DOCX, ODT, EPUB, RTF, Markdown or HTML, merge, reorder, split and export page ranges. Page numbers start at 1. Image-only scans need OCR for text. Encrypted PDFs are unsupported. Rebuilt PDFs can lose bookmarks, forms and document-level metadata. |
+| Text, Markdown, HTML, logs and common source files | Text, HTML, basic DOCX, ODT, RTF, single-chapter EPUB, PDF and page images. Markdown tables and headings render in HTML. Text input uses UTF-8. A bundled DejaVu Sans font supports Latin and Arabic. Glyph coverage is limited to that font. |
+| DOCX, PPTX, ODT, ODP, HWPX, EPUB | Extract paragraphs and reflow the text into another document or page images. Complex layout, embedded graphics, styles and exact reading order can be lost. |
 | CSV, TSV, XLSX, XLS, XLSB, XLSM, ODS | First worksheet to CSV, TSV, XLSX, JSON records, JSON Lines, YAML, TOML, HTML, Markdown, text or simple text PDF. Tables need unique, nonempty headers. CSV fields stay strings. XLSX export writes formula-like text as literal cells. Spreadsheet styles and formulas are not preserved. |
 | JSON, JSON Lines, YAML and TOML | Convert structured values between these encodings. An array of objects can become a table. Top-level arrays are wrapped in a rows key for TOML. Some types, including nulls, cannot be represented in TOML. |
 | Files and folders | Combine into ZIP, TAR or TAR.GZ, or gzip an individual file. Extract and repack ZIP-based archives, TAR, TAR.GZ and GZ. Extraction rejects unsafe paths and links and limits output to 4 GiB and 50,000 entries. |
@@ -69,7 +85,7 @@ Open **Engines** to check installed programs or run `filee formats <extension>` 
 | Program | Enables |
 | --- | --- |
 | FFmpeg | Video and audio transcoding, audio extraction, video stills, GIF and subtitle conversion. GIF defaults to 12 fps and at most 480 pixels wide. |
-| ImageMagick 7 (magick) | HEIC, AVIF, JPEG XL, Photoshop and camera formats where the corresponding delegates are installed. |
+| ImageMagick 7 (magick) | JPEG XL, Photoshop and camera formats where the corresponding delegates are installed. |
 | LibreOffice (soffice) | Layout-aware Office exports, older Office formats and slide or page images via PDF. |
 | Pandoc | Additional markup, document and e-book routes. Runs in sandbox mode. Some installations restrict template-based exports. |
 | calibre (ebook-convert) | Additional e-book formats, including MOBI and AZW3. |
@@ -94,7 +110,11 @@ cargo clippy --release --locked --all-targets -- -D warnings
 
 Use a normal default-feature build for the desktop app. The no-default-features build produces a CLI-only executable with the same name. The repository includes a GitHub Actions build matrix for Windows, Linux and macOS.
 
-The Linux test suite covers the shared library, CLI, folder watching and simulated desktop input. Native platform file dialogs, Windows gesture delivery and macOS runtime behavior require platform testing. No claim of full upstream parity is made. This release omits upstream installers, engine downloads, cloud features, shell integration, browser URLs, persistent custom profiles, translation packs, visual cropping and signing, legacy HWP, CAD, 3D, GIS and other specialist converters.
+The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. On Windows a separate integration test passes a Shell data object through the OLE drop target. An interactive drag across real monitors, shell focus behavior and file dialogs still need desktop testing.
+
+## Differences from upstream
+
+Windows has a native tray and independent drop window. X11 and macOS use a floating viewport while the app stays open. Wayland uses Home. This version accepts local paths only. Browser URL downloads, automatic engine installation, Explorer context menus, cloud services, translations, signing, camera RAW development, legacy HWP, CAD, 3D and GIS converters are outside this release. Some conversions use text reflow and the optional engines listed above. The format catalog reports which routes are available on this machine.
 
 ## Source and credits
 

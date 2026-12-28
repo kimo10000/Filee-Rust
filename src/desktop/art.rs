@@ -42,13 +42,13 @@ impl Palette {
         } else {
             Self {
                 dark,
-                bg: rgb(0xf1f4f8),
+                bg: rgb(0xf8f8fb),
                 panel: Color32::WHITE,
                 field: rgb(0xf3f6fa),
                 line: rgb(0xdce3ed),
                 fg: rgb(0x19212e),
                 sub: rgb(0x566781),
-                accent: rgb(0x08775d),
+                accent: rgb(0x6257b6),
             }
         }
     }
@@ -151,6 +151,40 @@ pub fn glyph(p: &Painter, o: Pos2, size: f32, name: &str, c: Color32) {
         );
     };
     match name {
+        "upload" => {
+            path(&[(5., 10.), (12., 3.), (19., 10.)]);
+            path(&[(12., 3.), (12., 17.)]);
+            path(&[(4., 21.), (20., 21.)]);
+        }
+        "home" => {
+            path(&[(2., 11.), (12., 3.), (22., 11.)]);
+            path(&[
+                (5., 9.),
+                (5., 21.),
+                (10., 21.),
+                (10., 14.),
+                (14., 14.),
+                (14., 21.),
+                (19., 21.),
+                (19., 9.),
+            ])
+        }
+        "donut" => {
+            circle(12., 12., 9.);
+            circle(12., 12., 4.);
+            path(&[(12., 3.), (12., 8.)]);
+            path(&[(16., 12.), (21., 12.)]);
+        }
+        "presets" => {
+            rect(3., 3., 7., 7.);
+            rect(14., 3., 7., 7.);
+            rect(3., 14., 7., 7.);
+            rect(14., 14., 7., 7.)
+        }
+        "crop" => {
+            path(&[(6., 2.), (6., 18.), (22., 18.)]);
+            path(&[(2., 6.), (18., 6.), (18., 22.)])
+        }
         "plus" => {
             path(&[(5., 12.), (19., 12.)]);
             path(&[(12., 5.), (12., 19.)])
@@ -389,9 +423,17 @@ pub fn tone(fmt: &str) -> Color32 {
 pub const PREVIEW: &[&str] = &["png", "jpg", "webp", "pdf", "mp4", "mp3", "docx", "zip"];
 pub fn side<'a>(options: &'a [&'static str], page: usize) -> &'a [&'static str] {
     let pages = options.len().div_ceil(8).max(1);
-    let cols = options.len().div_ceil(pages);
-    let start = page.min(pages - 1) * cols;
-    &options[start..(start + cols).min(options.len())]
+    let page = page.min(pages - 1);
+    // Keep eight primary positions stable, avoiding one-item last pages.
+    let boundary = |n: usize| {
+        let offset = (8 * n).min(options.len());
+        if options.len() - offset == 1 && offset > 0 {
+            offset - 1
+        } else {
+            offset
+        }
+    };
+    &options[boundary(page)..boundary(page + 1)]
 }
 pub fn hit(o: Pos2, r: f32, point: Pos2, opts: &[&'static str]) -> Option<&'static str> {
     let v = point - o;

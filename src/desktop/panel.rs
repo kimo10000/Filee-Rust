@@ -256,6 +256,26 @@ impl Desktop {
         {
             self.modal = Some(Dialog::Options)
         }
+        if self.queue.len() == 1
+            && catalog::native_image(&detect(&self.queue[0]))
+            && active
+            && button(
+                ui,
+                "crop",
+                box_at(x + w - 199., mid + 15., 83., 32.),
+                "Crop",
+                "crop",
+                if self.settings.crop.is_some() {
+                    t.field
+                } else {
+                    Color32::TRANSPARENT
+                },
+                t.accent,
+            )
+            .clicked()
+        {
+            self.open_crop(ui.ctx());
+        }
         let to = box_at(x, mid + 55., w, 48.);
         let field = ui
             .interact(to, ui.id().with("target"), Sense::click())

@@ -66,6 +66,47 @@ enum Action {
     /// Print the installed version
     Version,
 }
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Sort {
+    Name,
+    NameDesc,
+    Modified,
+    ModifiedDesc,
+    Created,
+    CreatedDesc,
+}
+impl Sort {
+    fn apply(self, files: &mut [PathBuf]) {
+        let desc = matches!(
+            self,
+            Self::NameDesc | Self::CreatedDesc | Self::ModifiedDesc
+        );
+        if matches!(self, Self::Name | Self::NameDesc) {
+            files.sort_by_cached_key(|p| {
+                (
+                    p.parent().map(|v| v.to_path_buf()),
+                    p.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase(),
+                )
+            });
+        } else {
+            files.sort_by_cached_key(|p| {
+                p.metadata().ok().and_then(|m| {
+                    if matches!(self, Self::Created | Self::CreatedDesc) {
+                        m.created().or_else(|_| m.modified()).ok()
+                    } else {
+                        m.modified().ok()
+                    }
+                })
+            });
+        }
+        if desc {
+            files.reverse();
+        }
+    }
+}
 #[derive(Args)]
 struct Options {
     /// Target file type, e.g. webp, pdf, mp3, zip, extract
@@ -76,7 +117,7 @@ struct Options {
         conflicts_with = "preset"
     )]
     to: Option<String>,
-    /// Built-in preset ID, e.g. web-small
+    /// Saved preset name or built-in ID, e.g. web-small
     #[arg(short = 'p', long, required_unless_present = "to")]
     preset: Option<String>,
     /// Destination directory (default next to each input)
@@ -98,17 +139,26 @@ struct Options {
     #[arg(long)]
     grayscale: bool,
     /// Clockwise rotation in degrees (0, 90, 180, 270)
-    #[arg(long, default_value_t = 0)]
-    rotate: u16,
+    #[arg(long)]
+    rotate: Option<u16>,
     /// PDF selection, e.g. "1-3,8" or "1-8 odd reverse"
     #[arg(long)]
     pages: Option<String>,
     /// Create a separate PDF per group of N pages
     #[arg(long)]
     split_every: Option<usize>,
+    /// Divide selected pages into approximately equal PDF parts
+    #[arg(long, conflicts_with = "split_every")]
+    split_parts: Option<usize>,
+    /// Store each job's outputs together in a ZIP
+    #[arg(long)]
+    zip: bool,
+    /// Order inputs before merging or archiving
+    #[arg(long, value_enum)]
+    sort: Option<Sort>,
     /// Resolution for PDF rasterization and physical image size on PDF pages
-    #[arg(long, default_value_t = 144)]
-    dpi: u32,
+    #[arg(long)]
+    dpi: Option<u32>,
     /// Replace existing outputs, never a batch input
     #[arg(long, conflicts_with = "skip")]
     overwrite: bool,
@@ -126,33 +176,33 @@ impl Options {
     fn settings(&self, merge: bool) -> Result<Settings> {
         let mut cfg = Settings::default();
         if let Some(p) = &self.preset {
-            PRESETS
-                .iter()
-                .find(|preset| preset.id.eq_ignore_ascii_case(p))
+            cfg = filee_rs::profile::current()
+                .preset(p)
                 .with_context(|| format!("Unknown preset '{p}'"))?
-                .apply(&mut cfg)
         }
         if let Some(target) = &self.to {
             cfg.target = catalog::norm(target)
         }
-        cfg.output = self.output.clone();
+        cfg.output = self.output.clone().or(cfg.output);
         cfg.quality = self.quality.unwrap_or(cfg.quality);
         cfg.width = self.width.or(cfg.width);
-        cfg.height = self.height;
-        cfg.rotate = self.rotate;
+        cfg.height = self.height.or(cfg.height);
+        cfg.rotate = self.rotate.unwrap_or(cfg.rotate);
         cfg.grayscale |= self.grayscale;
         cfg.pages = self.pages.clone();
         cfg.split_every = self.split_every;
+        cfg.split_parts = self.split_parts;
+        cfg.zip = self.zip;
         cfg.merge = merge;
         cfg.conflict = if self.skip {
             Conflict::Skip
         } else if self.overwrite {
             Conflict::Overwrite
         } else {
-            Conflict::Number
+            cfg.conflict
         };
-        cfg.keep_dates = self.keep_dates;
-        cfg.dpi = self.dpi;
+        cfg.keep_dates |= self.keep_dates;
+        cfg.dpi = self.dpi.unwrap_or(cfg.dpi);
         cfg.jobs = self.jobs;
         cfg.check()?;
         let flag = cfg.cancel.clone();
@@ -279,11 +329,21 @@ fn execute(cli: Cli) -> Result<u8> {
             }
         }
         Action::Presets => {
+            let profile = filee_rs::profile::current();
             if machine {
-                println!("{}", json!({"presets":PRESETS}))
+                let mut presets = PRESETS.iter().map(|p| json!(p)).collect::<Vec<_>>();
+                for (name, setting) in &profile.presets {
+                    let mut value = json!(setting);
+                    value["id"] = json!(name);
+                    presets.push(value);
+                }
+                println!("{}", json!({"presets":presets}))
             } else {
                 for p in PRESETS {
                     println!("{:16} -> {}", p.id, p.target)
+                }
+                for (id, p) in profile.presets {
+                    println!("{id:16} -> {}", p.target);
                 }
             }
         }
@@ -293,7 +353,10 @@ fn execute(cli: Cli) -> Result<u8> {
             merge,
         } => {
             let cfg = options.settings(merge)?;
-            let files = batch::expand(&inputs, options.recursive, &cfg)?;
+            let mut files = batch::expand(&inputs, options.recursive, &cfg)?;
+            if let Some(order) = options.sort {
+                order.apply(&mut files);
+            }
             if files.is_empty() {
                 if machine {
                     println!(

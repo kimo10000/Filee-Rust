@@ -9,13 +9,13 @@ use std::{
 
 pub const PIXELS: &[&str] = &[
     "png", "jpg", "webp", "gif", "bmp", "tiff", "ico", "qoi", "tga", "ppm", "pgm", "pam", "ff",
-    "hdr",
+    "hdr", "avif", "heic",
 ];
 pub const IMAGE_READ: &[&str] = &["svg", "svgz", "dds", "pbm", "pnm"];
 const MAGICK: &[&str] = &[
-    "heic", "heif", "avif", "jxl", "jp2", "j2k", "psd", "psb", "dng", "cr2", "cr3", "nef", "arw",
-    "orf", "raf", "rw2", "dcm", "exr", "pcx", "icns", "cur", "xcf", "mng", "jxr", "fits", "xpm",
-    "xbm", "dpx", "pict", "pgx", "sgi", "sun", "viff", "xwd",
+    "jxl", "jp2", "j2k", "psd", "psb", "dng", "cr2", "cr3", "nef", "arw", "orf", "raf", "rw2",
+    "dcm", "exr", "pcx", "icns", "cur", "xcf", "mng", "jxr", "fits", "xpm", "xbm", "dpx", "pict",
+    "pgx", "sgi", "sun", "viff", "xwd",
 ];
 pub const TABLES: &[&str] = &["csv", "tsv", "xlsx", "json", "jsonl", "yaml", "toml"];
 pub const SHEETS: &[&str] = &[
@@ -70,6 +70,7 @@ pub const ARCHIVES: &[&str] = &[
 const SUB: &[&str] = &["srt", "vtt", "ass", "ssa", "smi", "sub", "lrc"];
 const ALIASES: &[(&str, &str)] = &[
     ("jpeg", "jpg"),
+    ("heif", "heic"),
     ("jfif", "jpg"),
     ("jpe", "jpg"),
     ("tif", "tiff"),
@@ -283,6 +284,7 @@ pub enum Route {
     // Normalise through PNG or PDF before applying the in-process converter.
     ViaPng,
     ViaOfficePdf,
+    ViaTextPdf,
     RenderPdf,
     PdfText,
 }
@@ -307,7 +309,7 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
     if s == "pdf" {
         return match t {
             "pdf" => Ok(Pdf),
-            "txt" | "docx" | "md" | "html" | "odt" => Ok(PdfText),
+            "txt" | "docx" | "md" | "html" | "odt" | "epub" | "rtf" => Ok(PdfText),
             _ if PIXELS.contains(&t) => Ok(RenderPdf),
             _ => Err(String::new()),
         };
@@ -323,7 +325,7 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
                 engine("magick", ViaPng)
             };
         }
-        if ["heic", "avif", "jp2", "jxl", "psd", "exr", "pcx"].contains(&t) {
+        if ["jp2", "jxl", "psd", "exr", "pcx"].contains(&t) {
             return engine("magick", Magick);
         }
         if t == "txt" && native_image(s) {
@@ -346,7 +348,15 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
     {
         return Ok(Office);
     }
-    if OFFICE.contains(&s) && ["png", "jpg"].contains(&t) {
+    if PIXELS.contains(&t)
+        && (OFFICE.contains(&s) || ZIP_DOC.contains(&s) || TEXT.contains(&s) || table(s))
+    {
+        if OFFICE.contains(&s) && e.has("libreoffice") {
+            return Ok(ViaOfficePdf);
+        }
+        if ZIP_DOC.contains(&s) || TEXT.contains(&s) || table(s) {
+            return Ok(ViaTextPdf);
+        }
         return engine("libreoffice", ViaOfficePdf);
     }
     if PANDOC_IN.contains(&s)
@@ -358,7 +368,7 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
         return Ok(Pandoc);
     }
     if (TEXT.contains(&s) || ZIP_DOC.contains(&s))
-        && ["txt", "md", "html", "docx", "odt", "pdf"].contains(&t)
+        && ["txt", "md", "html", "docx", "odt", "pdf", "epub", "rtf"].contains(&t)
     {
         return Ok(Document);
     }

@@ -239,3 +239,15 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
     }
     Ok(())
 }
+pub fn wrap(path: &Path, stem: &str, files: &crate::Products, s: &Settings) -> Result<()> {
+    let mut out = ZipWriter::new(File::create(path)?);
+    for (suffix, file) in files {
+        let name = format!("{stem}{suffix}.{}", s.target);
+        valid(Path::new(&name))?;
+        out.start_file(name, SimpleFileOptions::default())?;
+        let mut budget = u64::MAX;
+        copy(File::open(file)?, &mut out, &mut budget, s)?;
+    }
+    out.finish()?;
+    Ok(())
+}

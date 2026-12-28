@@ -18,16 +18,20 @@ jobs:
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked --release
       - run: cargo +stable check --locked --no-default-features
+      - name: Prepare portable application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path portable/assets -Force
+          if ($IsWindows) {
+            Copy-Item target/release/filee.exe, target/release/filee-desktop.exe portable/
+          } else {
+            Copy-Item target/release/filee portable/
+          }
+          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
+          Copy-Item assets/DejaVu-LICENSE.txt, assets/*.png portable/assets/
       - name: Collect portable executables
         uses: actions/upload-artifact@v4
         with:
           name: Filee-Rust-${{ matrix.os }}
-          path: |
-            target/release/filee
-            target/release/filee.exe
-            target/release/filee-desktop.exe
-            README.md
-            LICENSE
-            THIRD-PARTY-NOTICES.txt
-            assets/DejaVu-LICENSE.txt
-            assets/desktop.png
+          if-no-files-found: error
+          path: portable/

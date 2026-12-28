@@ -9,6 +9,11 @@ impl Desktop {
             Dialog::Formats => "Output format",
             Dialog::Engines => "Local engines",
             Dialog::Options => "Conversion options",
+            Dialog::General => "General",
+            Dialog::Presets => "Presets",
+            Dialog::Watch => "Watch folders",
+            Dialog::Toolbar => "Donut toolbar",
+            Dialog::Crop => "Crop image",
         };
         let frame = Frame::NONE
             .inner_margin(22)
@@ -81,7 +86,7 @@ impl Desktop {
                 }
                 Dialog::History => {
                     if self.history.is_empty() {
-                        ui.label("Completed jobs and errors will appear here during this session.");
+                        ui.label("Completed jobs and errors will appear here.");
                     }
                     ScrollArea::vertical()
                         .id_salt("history-list")
@@ -97,7 +102,7 @@ impl Desktop {
                                     .on_hover_text(o.source.display().to_string());
                                     ui.colored_label(
                                         if o.failed() { RED } else { t.accent },
-                                        o.state,
+                                        &o.state,
                                     );
                                 });
                                 if let Some(err) = &o.error {
@@ -144,7 +149,7 @@ impl Desktop {
                             }
                             ui.label(match name {
                                 "ffmpeg" => "Audio and video",
-                                "magick" => "HEIC and RAW",
+                                "magick" => "RAW and extra images",
                                 "libreoffice" => "Office layouts",
                                 "pandoc" => "Rich documents",
                                 "calibre" => "E-books",
@@ -160,107 +165,130 @@ impl Desktop {
                     }
                 }
                 Dialog::Options => {
-                    ui.spacing_mut().interact_size.y = 25.;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Presets");
-                        ComboBox::from_id_salt("presets")
-                            .selected_text("Apply a preset")
-                            .width(170.)
-                            .show_ui(ui, |ui| {
-                                for preset in PRESETS {
-                                    if ui
-                                        .add_enabled(
-                                            self.queue.is_empty()
-                                                || choices.contains(&preset.target),
-                                            Button::new(preset.id),
-                                        )
-                                        .clicked()
-                                    {
-                                        preset.apply(&mut self.settings);
-                                        self.max_width = preset.width.unwrap_or(0);
-                                        self.max_height = 0;
-                                        self.focus_selected(choices)
-                                    }
-                                }
+                    ScrollArea::vertical()
+                        .id_salt("settings-scroll")
+                        .max_height(445.)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().interact_size.y = 25.;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Presets");
+                                ComboBox::from_id_salt("presets")
+                                    .selected_text("Apply a preset")
+                                    .width(170.)
+                                    .show_ui(ui, |ui| {
+                                        for preset in PRESETS {
+                                            if ui
+                                                .add_enabled(
+                                                    self.queue.is_empty()
+                                                        || choices.contains(&preset.target),
+                                                    Button::new(preset.id),
+                                                )
+                                                .clicked()
+                                                && let Some(s) = self.prefs.preset(preset.id)
+                                            {
+                                                self.apply(s);
+                                            }
+                                        }
+                                        let names =
+                                            self.prefs.presets.keys().cloned().collect::<Vec<_>>();
+                                        for name in names {
+                                            if let Some(s) = self.prefs.preset(&name)
+                                                && ui
+                                                    .add_enabled(
+                                                        choices.contains(&s.target.as_str()),
+                                                        Button::new(name),
+                                                    )
+                                                    .clicked()
+                                            {
+                                                self.apply(s);
+                                            }
+                                        }
+                                    });
                             });
-                    });
-                    ui.label(RichText::new("Images and video").font(bold(14.)));
-                    ui.horizontal(|ui| {
-                        ui.label("Max width");
-                        ui.add(
-                            DragValue::new(&mut self.max_width)
-                                .range(0..=32768)
-                                .suffix(" px"),
-                        );
-                        ui.label("Max height");
-                        ui.add(
-                            DragValue::new(&mut self.max_height)
-                                .range(0..=32768)
-                                .suffix(" px"),
-                        );
-                    });
-                    ui.small("0 keeps the original size. The aspect ratio is preserved.");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut self.settings.grayscale, "Grayscale");
-                        ui.label("Rotate");
-                        ComboBox::from_id_salt("rotation")
-                            .selected_text(format!("{}°", self.settings.rotate))
-                            .show_ui(ui, |ui| {
-                                for n in [0, 90, 180, 270] {
+                            ui.label(RichText::new("Images and video").font(bold(14.)));
+                            ui.horizontal(|ui| {
+                                ui.label("Max width");
+                                ui.add(
+                                    DragValue::new(&mut self.max_width)
+                                        .range(0..=32768)
+                                        .suffix(" px"),
+                                );
+                                ui.label("Max height");
+                                ui.add(
+                                    DragValue::new(&mut self.max_height)
+                                        .range(0..=32768)
+                                        .suffix(" px"),
+                                );
+                            });
+                            ui.small("0 keeps the original size. The aspect ratio is preserved.");
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut self.settings.grayscale, "Grayscale");
+                                ui.label("Rotate");
+                                ComboBox::from_id_salt("rotation")
+                                    .selected_text(format!("{}°", self.settings.rotate))
+                                    .show_ui(ui, |ui| {
+                                        for n in [0, 90, 180, 270] {
+                                            ui.selectable_value(
+                                                &mut self.settings.rotate,
+                                                n,
+                                                format!("{n}°"),
+                                            );
+                                        }
+                                    });
+                            });
+                            ui.separator();
+                            ui.label(RichText::new("PDF").font(bold(14.)));
+                            ui.horizontal(|ui| {
+                                ui.label("Pages");
+                                ui.add(
+                                    TextEdit::singleline(&mut self.page_text)
+                                        .hint_text("All pages   ·   1-3,5 or odd reverse")
+                                        .desired_width(320.),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Split every");
+                                ui.add(
+                                    DragValue::new(&mut self.split)
+                                        .range(0..=100000)
+                                        .suffix(" pages"),
+                                );
+                                ui.label("DPI");
+                                ui.add(DragValue::new(&mut self.settings.dpi).range(36..=600));
+                            });
+                            ui.small("A split size of 0 keeps the PDF together.");
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                ui.label("Existing outputs");
+                                for (conflict, name) in [
+                                    (Conflict::Number, "Number"),
+                                    (Conflict::Skip, "Skip"),
+                                    (Conflict::Overwrite, "Replace"),
+                                ] {
                                     ui.selectable_value(
-                                        &mut self.settings.rotate,
-                                        n,
-                                        format!("{n}°"),
+                                        &mut self.settings.conflict,
+                                        conflict,
+                                        name,
                                     );
                                 }
                             });
-                    });
-                    ui.separator();
-                    ui.label(RichText::new("PDF").font(bold(14.)));
-                    ui.horizontal(|ui| {
-                        ui.label("Pages");
-                        ui.add(
-                            TextEdit::singleline(&mut self.page_text)
-                                .hint_text("All pages   ·   1-3,5 or odd reverse")
-                                .desired_width(320.),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Split every");
-                        ui.add(
-                            DragValue::new(&mut self.split)
-                                .range(0..=100000)
-                                .suffix(" pages"),
-                        );
-                        ui.label("DPI");
-                        ui.add(DragValue::new(&mut self.settings.dpi).range(36..=600));
-                    });
-                    ui.small("A split size of 0 keeps the PDF together.");
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.label("Existing outputs");
-                        for (conflict, name) in [
-                            (Conflict::Number, "Number"),
-                            (Conflict::Skip, "Skip"),
-                            (Conflict::Overwrite, "Replace"),
-                        ] {
-                            ui.selectable_value(&mut self.settings.conflict, conflict, name);
-                        }
-                    });
-                    ui.checkbox(
-                        &mut self.settings.keep_dates,
-                        "Keep source modification dates",
-                    );
-                    #[cfg(windows)]
-                    ui.checkbox(
-                        &mut self.overlay.enabled,
-                        "Show a floating wheel on Ctrl + drag while Filee is open",
-                    );
+                            ui.checkbox(
+                                &mut self.settings.keep_dates,
+                                "Keep source modification dates",
+                            );
+                            ui.checkbox(&mut self.split_parts, "Split into this many equal parts");
+                            ui.checkbox(&mut self.settings.zip, "Put results in a ZIP");
+                            if ui.button("Save as preset").clicked() {
+                                self.modal = Some(Dialog::Presets);
+                            }
+                        });
                 }
+                _ => self.preference_view(ui, dialog, t),
             }
         });
         if close || resp.should_close() {
-            self.modal = None
+            self.modal = None;
+            self.save_profile();
         }
     }
 }

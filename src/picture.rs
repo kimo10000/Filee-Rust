@@ -75,6 +75,21 @@ fn svg(path: &Path) -> Result<DynamicImage> {
 pub fn load(src: &Path, s: &Settings) -> Result<DynamicImage> {
     let mut img = if matches!(detect(src).as_str(), "svg" | "svgz") {
         svg(src)?
+    } else if matches!(detect(src).as_str(), "heic" | "avif") {
+        ensure!(
+            src.metadata()?.len() <= 256 * 1024 * 1024,
+            "HEIF input exceeds 256 MiB"
+        );
+        let limits = heifer::Options::new()
+            .with_max_pixels(80_000_000)
+            .with_max_memory_bytes(512 * 1024 * 1024)
+            .with_max_threads(2);
+        let photo = heifer::decode_srgb_rgba8(&fs::read(src)?, &limits)?;
+        check_size(photo.width, photo.height)?;
+        DynamicImage::ImageRgba8(
+            image::RgbaImage::from_raw(photo.width, photo.height, photo.data)
+                .context("Invalid HEIF raster")?,
+        )
     } else {
         let mut decoder = ImageReader::open(src)?
             .with_guessed_format()?
@@ -92,6 +107,17 @@ pub fn load(src: &Path, s: &Settings) -> Result<DynamicImage> {
         img.apply_orientation(orient);
         img
     };
+    if let Some([x, y, u, v]) = s.crop {
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let left = (x * w).floor() as u32;
+        let top = (y * h).floor() as u32;
+        img = img.crop_imm(
+            left,
+            top,
+            (u * w).ceil() as u32 - left,
+            (v * h).ceil() as u32 - top,
+        );
+    }
     img = match s.rotate {
         90 => img.rotate90(),
         180 => img.rotate180(),
@@ -134,6 +160,22 @@ pub fn convert(src: &Path, dst: &Path, s: &Settings) -> Result<()> {
     let mut out = BufWriter::new(File::create(dst)?);
     match s.target.as_str() {
         "jpg" => JpegEncoder::new_with_quality(&mut out, s.quality).encode_image(&white(&img))?,
+        "heic" => {
+            let opts = heifer::EncodeOptions::new()
+                .with_quality(s.quality)
+                .with_max_threads(2);
+            let bytes =
+                heifer::encode_rgba8(img.width(), img.height(), img.to_rgba8().as_raw(), &opts)?;
+            out.write_all(&bytes)?;
+        }
+        "avif" => image::ImageEncoder::write_image(
+            image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut out, 6, s.quality)
+                .with_num_threads(Some(2)),
+            img.to_rgba8().as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )?,
         "webp" => {
             let rgba = img.to_rgba8();
             ensure!(

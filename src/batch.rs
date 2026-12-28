@@ -3,7 +3,7 @@ use crate::{
     catalog::{self, Engines, PACK, detect},
 };
 use anyhow::{Context, Result, bail, ensure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs,
@@ -15,10 +15,10 @@ use std::{
 };
 use walkdir::WalkDir;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Outcome {
     pub source: PathBuf,
-    pub state: &'static str,
+    pub state: String,
     pub outputs: Vec<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -27,7 +27,7 @@ impl Outcome {
     fn failure(src: &Path, err: anyhow::Error, cancelled: bool) -> Self {
         Self {
             source: src.to_owned(),
-            state: if cancelled { "cancelled" } else { "failed" },
+            state: if cancelled { "cancelled" } else { "failed" }.into(),
             outputs: vec![],
             error: Some(format!("{err:#}")),
         }
@@ -181,20 +181,22 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     }
     let mut result = Outcome {
         source: src.to_owned(),
-        state: "skipped",
+        state: "skipped".into(),
         outputs: vec![],
         error: None,
     };
+    let extension = if s.zip { "zip" } else { &s.target };
     if s.conflict == Conflict::Skip
         && s.split_every.is_none()
+        && s.split_parts.is_none()
         && !matches!(
             crate::plan(src, &s.target, e)?,
-            catalog::Route::RenderPdf | catalog::Route::ViaOfficePdf
+            catalog::Route::RenderPdf | catalog::Route::ViaOfficePdf | catalog::Route::ViaTextPdf
         )
         && names
             .lock()
             .unwrap()
-            .choose(&folder, &base, &s.target, s.conflict)?
+            .choose(&folder, &base, extension, s.conflict)?
             .is_none()
     {
         return Ok(result);
@@ -202,14 +204,19 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     let scratch = tempfile::Builder::new()
         .prefix(".filee-")
         .tempdir_in(&folder)?;
-    let products = crate::convert(inputs, scratch.path(), s, e)?;
+    let mut products = crate::convert(inputs, scratch.path(), s, e)?;
+    if s.zip && !products.is_empty() {
+        let package = scratch.path().join("results.zip");
+        crate::archive::wrap(&package, &base, &products, s)?;
+        products = vec![(String::new(), package)];
+    }
     ensure!(!products.is_empty(), "Converter produced no files");
     s.active()?;
     // Complete conversion before exposing any output. Reserving under this lock
     // also prevents two different sources with the same stem replacing each other.
     let mut names = names.lock().unwrap();
     for (suffix, temp) in products {
-        let Some(dst) = names.choose(&folder, &format!("{base}{suffix}"), &s.target, s.conflict)?
+        let Some(dst) = names.choose(&folder, &format!("{base}{suffix}"), extension, s.conflict)?
         else {
             continue;
         };
@@ -237,7 +244,7 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
         result.outputs.push(dst);
     }
     if !result.outputs.is_empty() {
-        result.state = "done"
+        result.state = "done".into()
     }
     Ok(result)
 }

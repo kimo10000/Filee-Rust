@@ -146,7 +146,7 @@ pub fn run(
                     && let Err(err) = move_source(p, &originals, &originals.join(rel), now)
                 {
                     result.error = Some(format!("{err:#}"));
-                    result.state = "failed";
+                    result.state = "failed".into();
                 }
                 event(&result);
                 since = None;

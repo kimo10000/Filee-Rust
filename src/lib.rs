@@ -7,12 +7,13 @@ mod external;
 mod pdf;
 mod pdf_text;
 mod picture;
+pub mod profile;
 mod table;
 pub mod watch;
 
 use anyhow::{Result, ensure};
 use catalog::{Engines, Route, detect};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -21,7 +22,7 @@ use std::{
     },
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Conflict {
     #[default]
     Number,
@@ -29,7 +30,8 @@ pub enum Conflict {
     Overwrite,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub target: String,
     pub output: Option<PathBuf>,
@@ -40,11 +42,16 @@ pub struct Settings {
     pub rotate: u16,
     pub pages: Option<String>,
     pub split_every: Option<usize>,
+    pub split_parts: Option<usize>,
+    pub zip: bool,
+    /// Normalized edges of the crop relative to the oriented image, before resizing.
+    pub crop: Option<[f32; 4]>,
     pub merge: bool,
     pub dpi: u32,
     pub conflict: Conflict,
     pub jobs: usize,
     pub keep_dates: bool,
+    #[serde(skip)]
     pub cancel: Arc<AtomicBool>,
 }
 impl Default for Settings {
@@ -59,6 +66,9 @@ impl Default for Settings {
             rotate: 0,
             pages: None,
             split_every: None,
+            split_parts: None,
+            zip: false,
+            crop: None,
             merge: false,
             dpi: 144,
             conflict: Conflict::Number,
@@ -88,9 +98,26 @@ impl Settings {
                 .all(|n| (1..=32768).contains(&n)),
             "Dimensions must be 1–32768 pixels"
         );
-        ensure!(self.split_every != Some(0), "Split size must be positive");
         ensure!(
-            self.split_every.is_none() || self.target == "pdf",
+            self.split_every != Some(0) && self.split_parts != Some(0),
+            "Split size must be positive"
+        );
+        ensure!(
+            self.split_every.is_none() || self.split_parts.is_none(),
+            "Choose a single PDF split mode"
+        );
+        ensure!(
+            !self.zip || self.target != "extract",
+            "ZIP wrapping requires a file output"
+        );
+        if let Some([x, y, u, v]) = self.crop {
+            ensure!(
+                x >= 0. && y >= 0. && x < u && y < v && u <= 1. && v <= 1.,
+                "Invalid crop region"
+            );
+        }
+        ensure!(
+            (self.split_every.is_none() && self.split_parts.is_none()) || self.target == "pdf",
             "Splitting requires a PDF target"
         );
         ensure!(
@@ -195,6 +222,18 @@ impl Preset {
     }
 }
 
+pub fn preview(source: &Path, max: u32) -> Result<image::RgbaImage> {
+    ensure!(
+        catalog::native_image(&detect(source)),
+        "Select a supported image"
+    );
+    let s = Settings {
+        width: Some(max),
+        height: Some(max),
+        ..Settings::default()
+    };
+    Ok(picture::load(source, &s)?.into_rgba8())
+}
 pub(crate) const FONT: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
 type Products = Vec<(String, PathBuf)>;
 fn plan(source: &Path, to: &str, e: &Engines) -> Result<Route> {
@@ -213,13 +252,21 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
     let to = s.target.as_str();
     let dst = work.join(format!("output.{to}"));
     let route = plan(src, to, e)?;
+    if s.crop.is_some() {
+        ensure!(
+            matches!(route, Route::Image | Route::ViaPng),
+            "Cropping requires an image input and an image or PDF output"
+        );
+    }
     if s.pages.is_some() {
         ensure!(
             inputs.iter().all(|p| detect(p) == "pdf"),
             "Page selection needs PDF inputs"
         )
     }
-    if to == "pdf" && (s.merge || s.split_every.is_some() || route == Route::Pdf) {
+    if to == "pdf"
+        && (s.merge || s.split_every.is_some() || s.split_parts.is_some() || route == Route::Pdf)
+    {
         return pdf::assemble(inputs, work, s, e);
     }
     match route {
@@ -238,6 +285,19 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
             picture::convert(&png, &dst, s)?
         }
         Route::RenderPdf => return pdf::render(src, work, s, e),
+        Route::ViaTextPdf => {
+            let pdf = work.join("document.pdf");
+            let temp = Settings {
+                target: "pdf".into(),
+                ..s.clone()
+            };
+            if catalog::table(&detect(src)) {
+                table::convert(src, &pdf, &temp)?;
+            } else {
+                document::convert(src, &pdf, &temp)?;
+            }
+            return pdf::render(&pdf, work, s, e);
+        }
         Route::ViaOfficePdf => {
             let out = work.join("office.pdf");
             external::office(src, &out, e, s)?;
