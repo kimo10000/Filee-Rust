@@ -1,0 +1,21 @@
+Filee Rust for the Windows system tray
+Windows 10 and 11, x64
+
+1. Quit the previous version from its tray menu or General > Quit Filee.
+2. Extract the ZIP, then open filee-desktop.exe normally.
+3. Look beside the clock or under the hidden icons arrow. Filee starts
+   in the system tray with no Home window, taskbar button or console.
+
+Hold Ctrl and drag a file in Explorer or on the desktop. Release on a
+format to convert it. With the default settings, the output appears
+beside the original. Press Esc to dismiss the wheel.
+
+Left-click the tray icon to open the drop wheel for 20 seconds without
+Ctrl. Right-click to enable or pause Ctrl + drag, open Home for settings
+or quit. Closing Home returns to the tray. Dropping on the center of the
+wheel opens the batch editor.
+
+This portable build is unsigned. Run it with ordinary user permissions.
+It does not install anything or add a Windows startup entry.
+
+https://github.com/kimo10000/Filee-Rust

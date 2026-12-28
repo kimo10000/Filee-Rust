@@ -35,3 +35,44 @@ jobs:
           name: Filee-Rust-${{ matrix.os }}
           if-no-files-found: error
           path: portable/
+
+  publish-windows-tray:
+    needs: build
+    if: >-
+      github.repository == 'kimo10000/Filee-Rust' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      startsWith(github.event.head_commit.message, 'Release Filee Rust v0.2.3 for the Windows tray')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Filee-Rust-windows-latest
+          path: portable
+      - name: Package the tested Windows desktop binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'version = "0.2.3"' Cargo.toml
+          name=Filee-Rust-0.2.3-Windows-x64-Tray
+          mkdir "$name"
+          cp portable/filee-desktop.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
+          cp assets/DejaVu-LICENSE.txt "$name/"
+          file "$name/filee-desktop.exe" | grep -E 'PE32.*GUI.*x86-64'
+          zip -q -9 -r "$name.zip" "$name"
+          unzip -t "$name.zip"
+          sha256sum "$name.zip" > "$name.zip.sha256"
+      - name: Publish the Windows tray release at this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.3 Filee-Rust-0.2.3-Windows-x64-Tray.zip{,.sha256} \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Filee Rust v0.2.3 for the Windows tray" \
+            --notes-file packaging/START-HERE.txt

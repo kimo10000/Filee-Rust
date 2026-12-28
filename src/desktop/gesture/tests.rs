@@ -11,6 +11,7 @@ fn close_waits_for_shell_and_quit_always_exits() {
         trace: Trace::default(),
         manual: mpsc::channel().0,
         stopped: mpsc::channel().1,
+        home: Arc::default(),
     });
     let frame = |app: &mut Desktop, close| {
         let mut input = RawInput::default();
@@ -91,7 +92,7 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
         _ => {}
     };
     let mut window = null_mut();
-    agent(null_mut(), rx, mpsc::channel().1, notify, |hwnd| {
+    agent(rx, mpsc::channel().1, notify, |hwnd| {
         window = hwnd;
         tick += 1;
         let mut pointer = quick::Pointer {
@@ -127,7 +128,7 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
                     pointer.modifier = false;
                 }
                 3 => {
-                    assert!(opened.get());
+                    assert!(!opened.get(), "a tray click must not open Home");
                     assert_ne!(IsWindowVisible(hwnd), 0);
                     if icon.get() {
                         let data = NOTIFYICONDATAW {
@@ -152,4 +153,54 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
     // SAFETY: IsWindow accepts a handle which may have been destroyed.
     assert_eq!(unsafe { IsWindow(window) }, 0);
     Ok(())
+}
+
+#[test]
+fn background_notices_persist_settings_and_history_without_opening_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut app = Desktop::new(vec![], Engines::default());
+    app.save_path = Some(path.clone());
+    let tx = &app.background.tx;
+    for event in [
+        Notice::Tray(Health {
+            icon: true,
+            drop_error: None,
+        }),
+        Notice::Input(Trace {
+            ctrl: true,
+            observer: true,
+            last: "Ctrl detected",
+        }),
+        Notice::Gesture(false),
+        Notice::Item(Outcome {
+            source: dir.path().join("a.png"),
+            state: "done".into(),
+            outputs: vec![dir.path().join("a.jpg")],
+            error: None,
+        }),
+        Notice::Open(true),
+    ] {
+        assert!(tx.send(event).is_ok());
+    }
+    assert!(!app.wait_for_home().unwrap());
+    assert!(app.background.wake.get().is_none());
+    let profile = Profile::load(&path).unwrap();
+    assert!(!profile.gesture);
+    assert_eq!(profile.history.len(), 1);
+}
+
+#[test]
+fn home_and_batch_are_only_created_on_request() {
+    let mut app = Desktop::new(vec![], Engines::default());
+    assert!(app.background.tx.send(Notice::Open(false)).is_ok());
+    assert!(app.wait_for_home().unwrap());
+    assert!(app.home);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("wheel.png");
+    image::RgbImage::new(4, 3).save(&file).unwrap();
+    assert!(app.background.tx.send(Notice::Queue(vec![file])).is_ok());
+    assert!(app.wait_for_home().unwrap());
+    assert!(!app.home);
+    assert_eq!(app.queue.len(), 1);
 }

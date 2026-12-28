@@ -19,7 +19,7 @@ fn main() -> std::process::ExitCode {
     use std::{path::PathBuf, process::ExitCode};
 
     let files = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    match desktop::open(files, Engines::discover()) {
+    match desktop::launch(files, Engines::discover()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             use windows_sys::{Win32::UI::WindowsAndMessaging::*, w};

@@ -79,6 +79,8 @@ struct Desktop {
     #[cfg(windows)]
     tray: Option<gesture::Tray>,
     #[cfg(windows)]
+    tray_launch: bool,
+    #[cfg(windows)]
     pending_hide: bool,
     #[cfg(windows)]
     quit: bool,
@@ -120,9 +122,37 @@ fn icon() -> IconData {
     }
 }
 pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
+    run(inputs, e, false)
+}
+
+/// The standalone Windows app starts in the notification area. Explicit
+/// inputs still go straight to the batch window.
+#[cfg(windows)]
+pub fn launch(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
+    let tray_only = inputs.is_empty();
+    run(inputs, e, tray_only)
+}
+
+fn run(inputs: Vec<PathBuf>, e: Engines, _tray_only: bool) -> anyhow::Result<()> {
     #[cfg(windows)]
-    if inputs.is_empty() && gesture::reopen()? {
-        return Ok(());
+    {
+        gesture::prepare_dpi();
+        if inputs.is_empty() && gesture::reopen(!_tray_only)? {
+            return Ok(());
+        }
+    }
+    let mut app = Desktop::new(inputs, e);
+    app.restore();
+    #[cfg(windows)]
+    if _tray_only {
+        app.tray_launch = true;
+        match app.wait_for_home() {
+            Ok(true) => {}
+            result => {
+                app.shutdown();
+                return result.map(|_| ());
+            }
+        }
     }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -139,8 +169,7 @@ pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
-            let mut app = Desktop::new(inputs, e);
-            app.restore(cc);
+            app.attach_window(cc);
             Ok(Box::new(app))
         }),
     )
@@ -215,6 +244,8 @@ impl Desktop {
             thumbs: Default::default(),
             #[cfg(windows)]
             tray: None,
+            #[cfg(windows)]
+            tray_launch: false,
             #[cfg(windows)]
             pending_hide: false,
             #[cfg(windows)]
@@ -689,6 +720,11 @@ impl eframe::App for Desktop {
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.save_profile();
+        self.shutdown();
+    }
+}
+impl Desktop {
+    fn shutdown(&mut self) {
         self.background.stop_all();
         #[cfg(windows)]
         if let Some(tray) = self.tray.take() {

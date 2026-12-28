@@ -96,7 +96,6 @@ fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
     let worker = thread::spawn(move || {
         let mut first = true;
         agent(
-            null_mut(),
             rx,
             mpsc::channel().1,
             |notice| {

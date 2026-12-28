@@ -804,7 +804,9 @@ impl Desktop {
                     ui.small("Global drop is unavailable here. Drop files on Home instead.");
                 }
                 #[cfg(windows)]
-                if ui
+                if self.tray_launch {
+                    ui.small("Closing Home returns to the tray. Choose Quit Filee to exit.");
+                } else if ui
                     .checkbox(
                         &mut self.prefs.tray,
                         "Keep Filee in the system tray after closing Home",
@@ -1118,7 +1120,7 @@ impl Desktop {
                 self.prefs.watches.push(rule.clone());
                 self.preset_message.clear();
                 self.save_profile();
-                self.start_watch(rule, ui.ctx());
+                self.start_watch(rule);
             }
         }
         if !self.preset_message.is_empty() {
@@ -1135,7 +1137,7 @@ impl Desktop {
                     if !self.background.running.contains_key(&rule.folder)
                         && ui.button("Retry").clicked()
                     {
-                        self.start_watch(rule, ui.ctx());
+                        self.start_watch(rule);
                     }
                     if ui.button("Remove").clicked() {
                         remove = Some(i);

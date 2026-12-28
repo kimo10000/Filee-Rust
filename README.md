@@ -1,20 +1,18 @@
 # Filee-Rust
 
-Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.2 has no upload service, telemetry or automatic engine downloads.
+Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.3 has no upload service, telemetry or automatic engine downloads.
 
 ![Filee Home and its drop zone](assets/home.png)
 
 ## Start Filee
 
-**Windows 10 or 11, x64** — Quit any older copy of Filee Rust before opening **filee-desktop.exe**. Version 0.2.2 runs the desktop app directly. The separate `filee.exe` provides the command line. The portable build is unsigned.
+**Windows 10 or 11, x64** — Download the Windows tray ZIP from [Releases](https://github.com/kimo10000/Filee-Rust/releases). Quit any older version using **Quit Filee**. Extract the archive and run **filee-desktop.exe** as a regular user. The portable build is unsigned.
 
-1. Check that Home shows **Ctrl + drag on**. Click the toggle to enable it if needed. Hold either Ctrl key. The label changes to **Ctrl detected** while the key is down.
-2. Choose **Hide to tray**. The Filee icon may be under the hidden icons arrow beside the Windows clock. Closing Home also hides it when **General → Keep Filee in the system tray** is checked and Windows has registered the icon.
-3. In File Explorer or on the Windows desktop, hold **Ctrl** and drag a local file. You can also start dragging and then press Ctrl. Move onto a format and release the mouse button. Ctrl alone leaves the wheel closed.
-4. Click the tray icon to reopen Home. Right-click for the Ctrl + drag switch and **Quit Filee**. Pressing **Esc** during a drag cancels the wheel.
-5. **Show wheel** on Home or the tray menu opens the drop target for 20 seconds without a shortcut. Drag an extracted file from Explorer onto it, move onto a format and release. Press **Esc** to dismiss it.
-6. **General** shows the current Ctrl state and the last stage of a drag. If Ctrl registers but no files arrive, open Filee normally without administrator privileges, extract a sample file from any ZIP and drag it from Explorer. The status stays in memory and contains no filenames.
-7. If Home shows **Tray status** or **Ctrl + drag status**, click it to see which Windows service is waiting. Filee retries registration every two seconds and restores the icon when Explorer restarts. Run Filee and Explorer as the same regular Windows user.
+- Filee starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Opening the executable again leaves the running instance in the tray.
+- Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. Left-click the tray icon to open the drop wheel for 20 seconds without a shortcut.
+- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Filee**. Closing Home returns to the tray. The app creates the main window only when you ask for Home, drop on the wheel center, or launch it with file arguments.
+- Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Filee is running without administrator privileges.
+- The tray release contains one executable and does not register for automatic startup. The separate **filee.exe** CLI remains available from the full Windows Actions artifact and from source. Use `filee gui` for an explicit Home request.
 
 **Linux** — Run `./filee` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
 
@@ -118,7 +116,7 @@ cargo clippy --release --locked --all-targets -- -D warnings
 
 Use a normal default-feature build for the desktop app. The no-default-features build produces a CLI-only executable with the same name. The repository includes a GitHub Actions build matrix for Windows, Linux and macOS.
 
-The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a Windows OLE drag and the resulting conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
+The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests launch the standalone executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a Windows OLE drag and the resulting conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 
 ## Differences from upstream
 

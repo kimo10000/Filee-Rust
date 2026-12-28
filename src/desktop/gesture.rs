@@ -17,7 +17,7 @@ use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
     ptr::{null, null_mut},
-    sync::mpsc::Sender,
+    sync::{OnceLock, mpsc::Sender},
     time::Instant,
 };
 use windows::Win32::{
@@ -63,7 +63,18 @@ fn window_title() -> Vec<u16> {
         .encode_utf16()
         .collect()
 }
-pub(super) fn reopen() -> anyhow::Result<bool> {
+pub(super) fn prepare_dpi() {
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    };
+    // SAFETY: set the coordinate space before creating any window. An
+    // existing process-level DPI policy is left in place by Windows.
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
+
+pub(super) fn reopen(show: bool) -> anyhow::Result<bool> {
     // SAFETY: class and title are terminated UTF-16 strings. No pointers
     // cross the process boundary in the reopen message.
     unsafe {
@@ -73,14 +84,13 @@ pub(super) fn reopen() -> anyhow::Result<bool> {
         }
         let same_version = FindWindowW(CLASS, window_title().as_ptr());
         if same_version.is_null() {
-            PostMessageW(hwnd, REOPEN, 0, 0);
             anyhow::bail!(
                 "Another version is still running. Choose Quit Filee from its tray menu or General, then start version {} again.",
                 env!("CARGO_PKG_VERSION")
             );
         }
         anyhow::ensure!(
-            PostMessageW(same_version, REOPEN, 0, 0) != 0,
+            !show || PostMessageW(same_version, REOPEN, 0, 0) != 0,
             "Cannot reopen the running copy. Quit it and start Filee normally, without administrator privileges."
         );
         Ok(true)
@@ -236,7 +246,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 PostMessageW(
                     hwnd,
                     ACTION,
-                    if lp as u32 == WM_LBUTTONUP { 1 } else { 2 },
+                    if lp as u32 == WM_LBUTTONUP { 5 } else { 2 },
                     0,
                 );
                 0
@@ -247,7 +257,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
             WM_CLOSE => {
-                ShowWindow(hwnd, SW_HIDE);
+                if IsWindowVisible(hwnd) == 0 {
+                    PostMessageW(hwnd, ACTION, 6, 0);
+                } else {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
@@ -309,7 +323,6 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
         if menu.is_null() {
             return 0;
         }
-        AppendMenuW(menu, MF_STRING, 1, w!("Open Filee"));
         AppendMenuW(
             menu,
             if available { MF_STRING } else { MF_GRAYED },
@@ -329,6 +342,7 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
             w!("Ctrl + drag"),
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, 1, w!("Open Home"));
         AppendMenuW(menu, MF_STRING, 3, w!("Quit Filee"));
         let mut p = POINT::default();
         GetCursorPos(&mut p);
@@ -473,6 +487,7 @@ pub(super) struct Tray {
     pub trace: Trace,
     pub manual: Sender<()>,
     stopped: Receiver<()>,
+    home: Arc<OnceLock<isize>>,
 }
 impl Tray {
     pub fn shutdown(self) {
@@ -482,20 +497,21 @@ impl Tray {
         let _ = self.stopped.recv_timeout(Duration::from_millis(800));
     }
 
+    pub fn attach(&self, cc: &eframe::CreationContext<'_>) {
+        if let Ok(handle) = cc.window_handle()
+            && let RawWindowHandle::Win32(win) = handle.as_raw()
+        {
+            let _ = self.home.set(win.hwnd.get());
+        }
+    }
     pub fn start(
-        cc: &eframe::CreationContext<'_>,
         prefs: Profile,
         engines: Engines,
         events: Sender<Notice>,
+        wake: Arc<OnceLock<Context>>,
     ) -> Option<Self> {
-        let Some(RawWindowHandle::Win32(h)) = cc.window_handle().ok().map(|h| h.as_raw()) else {
-            let _ = events.send(Notice::AgentStopped(
-                "Windows did not provide a Home window handle.".into(),
-            ));
-            return None;
-        };
-        let home = h.hwnd.get();
-        let ctx = cc.egui_ctx.clone();
+        let home = Arc::new(OnceLock::<isize>::new());
+        let window = home.clone();
         let (send, rx) = mpsc::channel();
         let (manual, commands) = mpsc::channel();
         let (finished, stopped) = mpsc::channel();
@@ -505,10 +521,31 @@ impl Tray {
             .name("filee-tray".into())
             .spawn(move || {
                 let notify = |event| {
-                    let _ = events.send(event);
-                    ctx.request_repaint();
+                    let show = matches!(
+                        &event,
+                        Notice::Open(false) | Notice::Queue(_) | Notice::AgentStopped(_)
+                    );
+                    let quit = matches!(&event, Notice::Open(true));
+                    if events.send(event).is_err() {
+                        return;
+                    }
+                    if let Some(&hwnd) = window.get() {
+                        // SAFETY: Home, if requested, owns this HWND on the
+                        // main thread. Post work without waiting on its UI.
+                        unsafe {
+                            if show {
+                                ShowWindowAsync(hwnd as HWND, SW_RESTORE);
+                                SetForegroundWindow(hwnd as HWND);
+                            } else if quit {
+                                PostMessageW(hwnd as HWND, WM_CLOSE, 0, 0);
+                            }
+                        }
+                    }
+                    if let Some(ctx) = wake.get() {
+                        ctx.request_repaint();
+                    }
                 };
-                if let Err(error) = agent(home as HWND, rx, commands, notify, |_| mouse::sample()) {
+                if let Err(error) = agent(rx, commands, notify, |_| mouse::sample()) {
                     notify(Notice::AgentStopped(format!("{error:#}")));
                 }
                 let _ = finished.send(());
@@ -523,11 +560,11 @@ impl Tray {
             trace: Trace::default(),
             manual,
             stopped,
+            home,
         })
     }
 }
 fn agent(
-    home: HWND,
     rx: Receiver<(Profile, Engines)>,
     commands: Receiver<()>,
     notify: impl Fn(Notice),
@@ -537,7 +574,7 @@ fn agent(
     let (drag_tx, drag_rx) = mpsc::channel();
     let fonts = popup::fonts();
     // SAFETY: this thread exclusively owns the OLE apartment, the native
-    // popup and the tray icon. The Home HWND is only used for async show.
+    // popup and the tray icon. No Home window is required.
     unsafe {
         let instance = GetModuleHandleW(null());
         let class = WNDCLASSW {
@@ -629,6 +666,8 @@ fn agent(
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
                         2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
+                        5 => 4, // left click requests the drop wheel, never Home
+                        6 => 3, // close the tray host through the normal Quit path
                         3 | 4 => {
                             trigger.turn(choices.len(), if msg.wParam == 3 { -1 } else { 1 });
                             0
@@ -641,10 +680,6 @@ fn agent(
                         prefs.gesture = !prefs.gesture;
                         notify(Notice::Gesture(prefs.gesture));
                     } else if action == 1 || action == 3 {
-                        if !home.is_null() {
-                            ShowWindowAsync(home, SW_RESTORE);
-                            SetForegroundWindow(home);
-                        }
                         notify(Notice::Open(action == 3));
                     }
                 } else {
@@ -683,14 +718,6 @@ fn agent(
                         .map(|e| e.to_string());
                 }
                 if published.as_ref() != Some(&health) {
-                    if !health.icon
-                        && published.is_some()
-                        && !home.is_null()
-                        && IsWindowVisible(home) == 0
-                    {
-                        ShowWindowAsync(home, SW_SHOWNOACTIVATE);
-                        notify(Notice::Open(false));
-                    }
                     notify(Notice::Tray(health.clone()));
                     published = Some(health.clone());
                 }
@@ -798,8 +825,6 @@ fn agent(
                             };
                             job = Some(quick::worker(paths, s, engines.clone()));
                         } else {
-                            ShowWindowAsync(home, SW_RESTORE);
-                            SetForegroundWindow(home);
                             notify(Notice::Queue(paths));
                         }
                     }
@@ -887,7 +912,6 @@ fn agent(
                         preview_until = None;
                         trigger.cancel();
                         ShowWindow(hwnd, SW_HIDE);
-                        ShowWindowAsync(home, SW_RESTORE);
                         notify(Notice::Problem(format!(
                             "Cannot display the Ctrl-drag wheel. {error}"
                         )));
@@ -999,7 +1023,10 @@ impl Desktop {
         self.tray.as_ref()?.health.as_ref()
     }
     pub(super) fn handle_close(&mut self, ctx: &Context) {
-        if self.quit || !self.prefs.tray || !ctx.input(|i| i.viewport().close_requested()) {
+        if self.quit
+            || !(self.tray_launch || self.prefs.tray)
+            || !ctx.input(|i| i.viewport().close_requested())
+        {
             return;
         }
         if let Some(tray) = &self.tray {

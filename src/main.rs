@@ -16,7 +16,7 @@ use filee_rs::desktop;
 #[command(
     name = "filee",
     version,
-    about = "Convert local files offline. Run without arguments to open the desktop app."
+    about = "Convert local files offline. Run without arguments to start Filee (tray on Windows)."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -294,6 +294,11 @@ fn list_formats(format: Option<String>, engines: &Engines, as_json: bool) -> Res
 fn execute(cli: Cli) -> Result<u8> {
     let (machine, quiet) = (cli.json, cli.quiet);
     let engines = Engines::discover();
+    #[cfg(all(feature = "desktop", windows))]
+    if cli.command.is_none() {
+        desktop::launch(vec![], engines)?;
+        return Ok(0);
+    }
     match cli.command.unwrap_or(Action::Gui { inputs: vec![] }) {
         Action::Gui { inputs } => {
             #[cfg(feature = "desktop")]

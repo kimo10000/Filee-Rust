@@ -24,6 +24,7 @@ pub(super) enum Notice {
 }
 pub(super) struct Background {
     pub tx: Sender<Notice>,
+    pub wake: Arc<std::sync::OnceLock<Context>>,
     rx: Receiver<Notice>,
     pub running: HashMap<PathBuf, Arc<AtomicBool>>,
 }
@@ -32,6 +33,7 @@ impl Default for Background {
         let (tx, rx) = mpsc::channel();
         Self {
             tx,
+            wake: Arc::default(),
             rx,
             running: HashMap::new(),
         }
@@ -45,7 +47,7 @@ impl Background {
     }
 }
 impl Desktop {
-    pub(super) fn restore(&mut self, cc: &eframe::CreationContext<'_>) {
+    pub(super) fn restore(&mut self) {
         if let Some(path) = profile::path() {
             match Profile::load(&path) {
                 Ok(mut prefs) => {
@@ -62,20 +64,68 @@ impl Desktop {
         #[cfg(windows)]
         {
             self.tray = gesture::Tray::start(
-                cc,
                 self.prefs.clone(),
                 self.engines.clone(),
                 self.background.tx.clone(),
+                self.background.wake.clone(),
             );
         }
-        #[cfg(not(windows))]
-        {
-            self.floating.connect(&cc.egui_ctx);
-        }
         for rule in self.prefs.watches.clone() {
-            self.start_watch(rule, &cc.egui_ctx);
+            self.start_watch(rule);
         }
     }
+
+    pub(super) fn attach_window(&mut self, cc: &eframe::CreationContext<'_>) {
+        let _ = self.background.wake.set(cc.egui_ctx.clone());
+        #[cfg(windows)]
+        if let Some(tray) = &self.tray {
+            tray.attach(cc);
+        }
+        #[cfg(not(windows))]
+        self.floating.connect(&cc.egui_ctx);
+    }
+
+    /// Until an explicit request for Home, this thread sleeps on the channel.
+    /// The native tray owns the drag target and never needs an OpenGL window.
+    #[cfg(windows)]
+    pub(super) fn wait_for_home(&mut self) -> anyhow::Result<bool> {
+        let mut missing_since = Some(std::time::Instant::now());
+        loop {
+            let event = if let Some(start) = missing_since {
+                let remaining = Duration::from_secs(20).saturating_sub(start.elapsed());
+                anyhow::ensure!(
+                    !remaining.is_zero(),
+                    "Windows could not register the tray icon. Restart Filee after Explorer is ready."
+                );
+                self.background.rx.recv_timeout(remaining).map_err(|_| anyhow::anyhow!(
+                    "Windows could not register the tray icon. Restart Filee after Explorer is ready."
+                ))?
+            } else {
+                self.background.rx.recv()?
+            };
+            match event {
+                Notice::Open(quit) => return Ok(!quit),
+                Notice::Queue(files) => {
+                    self.add(files);
+                    self.home = false;
+                    return Ok(true);
+                }
+                Notice::AgentStopped(error) => anyhow::bail!("Windows tray unavailable. {error}"),
+                Notice::Tray(ref health) => {
+                    if health.icon {
+                        missing_since = None;
+                    } else {
+                        missing_since.get_or_insert_with(std::time::Instant::now);
+                    }
+                }
+                _ => {}
+            }
+            if self.handle_notice(event, None) {
+                self.save_profile();
+            }
+        }
+    }
+
     pub(super) fn problem(&mut self, msg: String) {
         self.error = true;
         self.status = msg;
@@ -106,12 +156,12 @@ impl Desktop {
         self.split = 0;
         self.focus_selected(&self.choices(&[]));
     }
-    pub(super) fn start_watch(&mut self, rule: WatchRule, ctx: &Context) {
+    pub(super) fn start_watch(&mut self, rule: WatchRule) {
         if self.background.running.contains_key(&rule.folder) {
             return;
         }
         let tx = self.background.tx.clone();
-        let ctx = ctx.clone();
+        let wake = self.background.wake.clone();
         let mut s = self.prefs.quick(&rule.target);
         // Keep output under this rule's root to avoid cross-watcher feedback.
         s.output = None;
@@ -134,7 +184,9 @@ impl Desktop {
                 |_| {},
                 |o| {
                     let _ = tx.send(Notice::Item(o.clone()));
-                    ctx.request_repaint();
+                    if let Some(ctx) = wake.get() {
+                        ctx.request_repaint();
+                    }
                 },
             );
             if let Err(e) = run {
@@ -144,85 +196,101 @@ impl Desktop {
                 )));
             }
             let _ = tx.send(Notice::Stopped(w.folder));
-            ctx.request_repaint();
+            if let Some(ctx) = wake.get() {
+                ctx.request_repaint();
+            }
         });
     }
     pub(super) fn background_events(&mut self, _ctx: &Context) {
         let mut changed = false;
         while let Ok(event) = self.background.rx.try_recv() {
-            match event {
-                Notice::Item(o) => {
-                    if !self.busy() {
-                        self.status = if let Some(e) = &o.error {
-                            e.clone()
-                        } else {
-                            format!("{}   ·   {}", basename(&o.source), o.state)
-                        };
-                        self.error = o.failed();
-                    }
-                    self.history.insert(0, o);
-                    self.history.truncate(60);
-                    changed = true;
-                }
-                Notice::Problem(msg) => self.problem(msg),
-                Notice::Stopped(root) => {
-                    self.background.running.remove(&root);
-                }
-                #[cfg(windows)]
-                Notice::Input(trace) => {
-                    if let Some(tray) = &mut self.tray {
-                        tray.trace = trace;
-                    }
-                }
-                #[cfg(windows)]
-                Notice::Tray(health) => {
-                    if let Some(tray) = &mut self.tray {
-                        let visible = health.icon;
-                        tray.health = Some(health);
-                        if std::mem::take(&mut self.pending_hide) && visible {
-                            _ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-                        }
-                    }
-                }
-                #[cfg(windows)]
-                Notice::AgentStopped(error) => {
-                    self.tray = None;
-                    self.pending_hide = false;
-                    self.problem(format!("Tray and Ctrl + drag unavailable. {error}"));
-                    self.show_home(_ctx);
-                }
-                #[cfg(windows)]
-                Notice::Gesture(enabled) => {
-                    self.prefs.gesture = enabled;
-                    changed = true;
-                }
-                #[cfg(windows)]
-                Notice::Open(quit) => {
-                    self.quit = quit;
-                    if quit {
-                        _ctx.send_viewport_cmd(ViewportCommand::Close);
-                    } else {
-                        self.show_home(_ctx);
-                    }
-                }
-                #[cfg(windows)]
-                Notice::Queue(paths) => {
-                    self.show_home(_ctx);
-                    if self.busy() {
-                        self.problem(
-                            "The batch is still running. Drop the files again when it finishes."
-                                .into(),
-                        );
-                    } else {
-                        self.add(paths);
-                        self.home = false;
-                    }
-                }
-            }
+            changed |= self.handle_notice(event, Some(_ctx));
         }
         if changed {
             self.save_profile();
         }
+    }
+
+    fn handle_notice(&mut self, event: Notice, _view: Option<&Context>) -> bool {
+        let mut changed = false;
+        match event {
+            Notice::Item(o) => {
+                if !self.busy() {
+                    self.status = if let Some(e) = &o.error {
+                        e.clone()
+                    } else {
+                        format!("{}   ·   {}", basename(&o.source), o.state)
+                    };
+                    self.error = o.failed();
+                }
+                self.history.insert(0, o);
+                self.history.truncate(60);
+                changed = true;
+            }
+            Notice::Problem(msg) => self.problem(msg),
+            Notice::Stopped(root) => {
+                self.background.running.remove(&root);
+            }
+            #[cfg(windows)]
+            Notice::Input(trace) => {
+                if let Some(tray) = &mut self.tray {
+                    tray.trace = trace;
+                }
+            }
+            #[cfg(windows)]
+            Notice::Tray(health) => {
+                if let Some(tray) = &mut self.tray {
+                    let visible = health.icon;
+                    tray.health = Some(health);
+                    if std::mem::take(&mut self.pending_hide)
+                        && visible
+                        && let Some(_ctx) = _view
+                    {
+                        _ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                    }
+                }
+            }
+            #[cfg(windows)]
+            Notice::AgentStopped(error) => {
+                self.tray = None;
+                self.pending_hide = false;
+                self.problem(format!("Tray and Ctrl + drag unavailable. {error}"));
+                if let Some(ctx) = _view {
+                    self.show_home(ctx);
+                }
+            }
+            #[cfg(windows)]
+            Notice::Gesture(enabled) => {
+                self.prefs.gesture = enabled;
+                changed = true;
+            }
+            #[cfg(windows)]
+            Notice::Open(quit) => {
+                self.quit = quit;
+                if let Some(ctx) = _view {
+                    if quit {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    } else {
+                        self.show_home(ctx);
+                    }
+                }
+            }
+            #[cfg(windows)]
+            Notice::Queue(paths) => {
+                if let Some(ctx) = _view {
+                    self.show_home(ctx);
+                }
+                if self.busy() {
+                    self.problem(
+                        "The batch is still running. Drop the files again when it finishes.".into(),
+                    );
+                } else {
+                    self.add(paths);
+                    self.home = false;
+                }
+            }
+        }
+        changed
     }
     #[cfg(windows)]
     fn show_home(&mut self, ctx: &Context) {
