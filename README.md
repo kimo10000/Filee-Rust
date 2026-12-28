@@ -1,12 +1,18 @@
 # Filee-Rust
 
-Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.0 has no upload service, telemetry or automatic engine downloads.
+Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.1 has no upload service, telemetry or automatic engine downloads.
 
 ![Filee Home and its drop zone](assets/home.png)
 
 ## Start Filee
 
-**Windows 10 or 11, x64** — Extract the entire ZIP and open **filee-desktop.exe**. Keep **filee.exe** alongside it. The launcher starts the converter without a terminal. The portable build is unsigned. For PowerShell commands use `.\filee.exe`. Once Filee has registered its tray icon, closing Home keeps the converter available. Click its tray icon to reopen Home. Right-click to toggle Ctrl + drag or quit. Turn this behavior off in **General**.
+**Windows 10 or 11, x64** — Quit any older copy of Filee Rust before opening **filee-desktop.exe**. Version 0.2.1 runs the desktop app directly. The separate `filee.exe` provides the command line. The portable build is unsigned.
+
+1. Check that Home shows **Ctrl + drag on**. Click the toggle to enable it if needed.
+2. Choose **Hide to tray**. The Filee icon may be under the hidden icons arrow beside the Windows clock. Closing Home also hides it when **General → Keep Filee in the system tray** is checked and Windows has registered the icon.
+3. In File Explorer or on the Windows desktop, hold **Ctrl** and drag a local file. You can also start dragging and then press Ctrl. Move onto a format and release the mouse button. Ctrl alone leaves the wheel closed.
+4. Click the tray icon to reopen Home. Right-click for the Ctrl + drag switch and **Quit Filee**. Pressing **Esc** during a drag cancels the wheel.
+5. If Home shows **Tray status** or **Ctrl + drag status**, click it to see which Windows service is waiting. Filee retries registration every two seconds and restores the icon when Explorer restarts. Run Filee and Explorer as the same regular Windows user.
 
 **Linux** — Run `./filee` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
 
@@ -110,7 +116,7 @@ cargo clippy --release --locked --all-targets -- -D warnings
 
 Use a normal default-feature build for the desktop app. The no-default-features build produces a CLI-only executable with the same name. The repository includes a GitHub Actions build matrix for Windows, Linux and macOS.
 
-The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. On Windows a separate integration test passes a Shell data object through the OLE drop target. An interactive drag across real monitors, shell focus behavior and file dialogs still need desktop testing.
+The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. An interactive drag across real monitors, shell focus behavior and file dialogs still need desktop testing.
 
 ## Differences from upstream
 

@@ -8,16 +8,16 @@ mod home;
 mod panel;
 mod quick;
 mod state;
-use filee_rs::profile::{self, Profile};
+use crate::profile::{self, Profile};
 use state::{Background, Notice};
 
-use art::*;
-use eframe::egui::*;
-use filee_rs::{
+use crate::{
     Settings,
     batch::{self, Outcome},
     catalog::{self, Engines, detect},
 };
+use art::*;
+use eframe::egui::*;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -78,6 +78,8 @@ struct Desktop {
     thumbs: home::Thumbnails,
     #[cfg(windows)]
     tray: Option<gesture::Tray>,
+    #[cfg(windows)]
+    pending_hide: bool,
     #[cfg(windows)]
     quit: bool,
     #[cfg(not(windows))]
@@ -213,6 +215,8 @@ impl Desktop {
             thumbs: Default::default(),
             #[cfg(windows)]
             tray: None,
+            #[cfg(windows)]
+            pending_hide: false,
             #[cfg(windows)]
             quit: false,
             #[cfg(not(windows))]
@@ -681,18 +685,15 @@ impl eframe::App for Desktop {
         #[cfg(not(windows))]
         self.floating_view(ctx);
         #[cfg(windows)]
-        if !self.quit
-            && self.prefs.tray
-            && self.tray.as_ref().is_some_and(|tray| tray.active)
-            && ctx.input(|i| i.viewport().close_requested())
-        {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-        }
+        self.handle_close(ctx);
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.save_profile();
         self.background.stop_all();
+        #[cfg(windows)]
+        if let Some(tray) = self.tray.take() {
+            tray.shutdown();
+        }
         self.settings.cancel.store(true, Ordering::Relaxed)
     }
 }

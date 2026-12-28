@@ -1,6 +1,9 @@
 //! The Windows tray and OLE drop target run on their own STA. Explorer can
 //! perform a complete drag even when the main eframe viewport is hidden.
 use super::*;
+mod mouse;
+#[cfg(test)]
+mod tests;
 use quick::{
     Trigger,
     popup::{self, View},
@@ -44,6 +47,9 @@ const CLASS: *const u16 = w!("FileeRust.QuickDrop");
 const TRAY: u32 = WM_APP + 17;
 const REOPEN: u32 = WM_APP + 18;
 const ACTION: u32 = WM_APP + 19;
+const PRESS: u32 = WM_APP + 20;
+const RECOVER: u32 = WM_APP + 21;
+static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 pub(super) fn reopen() -> bool {
     // SAFETY: the class name is a static, terminated wide string.
@@ -150,7 +156,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     // instead of calling into application state from nested COM callbacks.
     unsafe {
         match msg {
-            TRAY if lp as u32 == WM_LBUTTONUP || lp as u32 == WM_RBUTTONUP => {
+            // Explorer broadcasts this as a sent message as well as a
+            // posted one. A sent message is invisible to PeekMessageW.
+            id if id != 0 && TASKBAR.get() == Some(&id) => {
+                PostMessageW(hwnd, RECOVER, 0, 0);
+                0
+            }
+            TRAY if matches!(lp as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU) => {
                 PostMessageW(
                     hwnd,
                     ACTION,
@@ -164,6 +176,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
+            WM_CLOSE => {
+                ShowWindow(hwnd, SW_HIDE);
+                0
+            }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
@@ -191,7 +207,12 @@ fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
         uID: 1,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: TRAY,
-        hIcon: icon,
+        // SAFETY: CopyIcon gives us a private handle to destroy at shutdown.
+        hIcon: if icon.is_null() {
+            unsafe { CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION)) }
+        } else {
+            icon
+        },
         ..Default::default()
     };
     for (slot, v) in data
@@ -203,7 +224,15 @@ fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
     }
     data
 }
-fn menu(hwnd: HWND, enabled: bool) -> i32 {
+fn register_icon(entry: &NOTIFYICONDATAW) -> bool {
+    // SAFETY: Both calls use the same live window/icon pair. A duplicate
+    // TaskbarCreated broadcast can mean our icon is already registered.
+    unsafe {
+        !entry.hIcon.is_null()
+            && (Shell_NotifyIconW(NIM_ADD, entry) != 0 || Shell_NotifyIconW(NIM_MODIFY, entry) != 0)
+    }
+}
+fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
     // SAFETY: the menu and all its items live until TrackPopupMenu returns.
     unsafe {
         let menu = CreatePopupMenu();
@@ -213,7 +242,13 @@ fn menu(hwnd: HWND, enabled: bool) -> i32 {
         AppendMenuW(menu, MF_STRING, 1, w!("Open Filee"));
         AppendMenuW(
             menu,
-            if enabled { MF_CHECKED } else { MF_STRING },
+            if !available {
+                MF_GRAYED
+            } else if enabled {
+                MF_CHECKED
+            } else {
+                MF_STRING
+            },
             2,
             w!("Ctrl + drag"),
         );
@@ -269,10 +304,10 @@ impl Bounds {
     fn position(&self, x: i32, y: i32) -> Pos2 {
         pos2((x - self.at.x) as f32, (y - self.at.y) as f32) * (popup::SIZE / self.size as f32)
     }
-    fn show(&self, hwnd: HWND, mut pixels: Vec<u8>) {
+    fn show(&self, hwnd: HWND, mut pixels: Vec<u8>) -> std::io::Result<()> {
         let n = self.size;
         if n <= 0 || pixels.len() != n as usize * n as usize * 4 {
-            return;
+            return Err(std::io::Error::other("Invalid wheel dimensions"));
         }
         for p in pixels.as_chunks_mut::<4>().0 {
             p.swap(0, 2)
@@ -294,69 +329,113 @@ impl Bounds {
         unsafe {
             let dc = CreateCompatibleDC(null_mut());
             if dc.is_null() {
-                return;
+                return Err(std::io::Error::last_os_error());
             }
             let mut bits = null_mut();
             let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if !bitmap.is_null() {
-                std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
-                let old = SelectObject(dc, bitmap);
-                let blend = BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                };
-                UpdateLayeredWindow(
-                    hwnd,
-                    null_mut(),
-                    &self.at,
-                    &SIZE { cx: n, cy: n },
-                    dc,
-                    &POINT::default(),
-                    0,
-                    &blend,
-                    ULW_ALPHA,
-                );
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                SelectObject(dc, old);
-                DeleteObject(bitmap);
+            if bitmap.is_null() {
+                let error = std::io::Error::last_os_error();
+                DeleteDC(dc);
+                return Err(error);
             }
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
+            let old = SelectObject(dc, bitmap);
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let shown = UpdateLayeredWindow(
+                hwnd,
+                null_mut(),
+                &self.at,
+                &SIZE { cx: n, cy: n },
+                dc,
+                &POINT::default(),
+                0,
+                &blend,
+                ULW_ALPHA,
+            );
+            let failure = (shown == 0).then(std::io::Error::last_os_error);
+            SelectObject(dc, old);
+            DeleteObject(bitmap);
             DeleteDC(dc);
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            if SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
         }
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Health {
+    pub icon: bool,
+    pub drop_error: Option<String>,
+}
 pub(super) struct Tray {
     pub send: Sender<(Profile, Engines)>,
-    pub active: bool,
+    pub health: Option<Health>,
+    stopped: Receiver<()>,
 }
 impl Tray {
+    pub fn shutdown(self) {
+        drop(self.send);
+        // Allow the STA to revoke the target and delete the tray icon, even
+        // when quitting from the menu. Never wait forever for a busy shell.
+        let _ = self.stopped.recv_timeout(Duration::from_millis(800));
+    }
+
     pub fn start(
         cc: &eframe::CreationContext<'_>,
         prefs: Profile,
         engines: Engines,
         events: Sender<Notice>,
     ) -> Option<Self> {
-        let RawWindowHandle::Win32(h) = cc.window_handle().ok()?.as_raw() else {
+        let Some(RawWindowHandle::Win32(h)) = cc.window_handle().ok().map(|h| h.as_raw()) else {
+            let _ = events.send(Notice::AgentStopped(
+                "Windows did not provide a Home window handle.".into(),
+            ));
             return None;
         };
         let home = h.hwnd.get();
         let ctx = cc.egui_ctx.clone();
         let (send, rx) = mpsc::channel();
+        let (finished, stopped) = mpsc::channel();
         let _ = send.send((prefs, engines));
-        thread::spawn(move || {
-            let notify = |event| {
-                let _ = events.send(event);
-                ctx.request_repaint();
-            };
-            if let Err(e) = agent(home as HWND, rx, notify) {
-                let _ = events.send(Notice::Problem(format!("Quick drop unavailable. {e}")));
-                ctx.request_repaint();
-            }
-        });
+        let failed = events.clone();
+        if let Err(error) = thread::Builder::new()
+            .name("filee-tray".into())
+            .spawn(move || {
+                let notify = |event| {
+                    let _ = events.send(event);
+                    ctx.request_repaint();
+                };
+                if let Err(error) = agent(home as HWND, rx, notify, |_| mouse::sample()) {
+                    notify(Notice::AgentStopped(format!("{error:#}")));
+                }
+                let _ = finished.send(());
+            })
+        {
+            let _ = failed.send(Notice::AgentStopped(error.to_string()));
+            return None;
+        }
         Some(Self {
             send,
-            active: false,
+            health: None,
+            stopped,
         })
     }
 }
@@ -364,6 +443,7 @@ fn agent(
     home: HWND,
     rx: Receiver<(Profile, Engines)>,
     notify: impl Fn(Notice),
+    mut sample: impl FnMut(HWND) -> quick::Pointer,
 ) -> anyhow::Result<()> {
     let (mut prefs, mut engines) = rx.recv()?;
     let (drag_tx, drag_rx) = mpsc::channel();
@@ -371,7 +451,6 @@ fn agent(
     // SAFETY: this thread exclusively owns the OLE apartment, the native
     // popup and the tray icon. The Home HWND is only used for async show.
     unsafe {
-        OleInitialize(None)?;
         let instance = GetModuleHandleW(null());
         let class = WNDCLASSW {
             hInstance: instance,
@@ -379,7 +458,13 @@ fn agent(
             lpfnWndProc: Some(proc),
             ..Default::default()
         };
-        RegisterClassW(&class);
+        if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+            anyhow::bail!(
+                "Could not register the tray window. {}",
+                std::io::Error::last_os_error()
+            );
+        }
+        TASKBAR.get_or_init(|| RegisterWindowMessageW(w!("TaskbarCreated")));
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             CLASS,
@@ -395,21 +480,28 @@ fn agent(
             null(),
         );
         if hwnd.is_null() {
-            OleUninitialize();
-            anyhow::bail!("Could not create the drop window")
+            anyhow::bail!(
+                "Could not create the tray window. {}",
+                std::io::Error::last_os_error()
+            );
         }
+        // The notification icon and the OLE drop target recover independently.
+        let mut entry = tray(hwnd);
         let target: IDropTarget = Target(drag_tx).into();
         let handle = windows::Win32::Foundation::HWND(hwnd);
-        if let Err(e) = RegisterDragDrop(handle, &target) {
-            drop(target);
-            DestroyWindow(hwnd);
-            OleUninitialize();
-            return Err(e.into());
-        }
-        let entry = tray(hwnd);
-        let taskbar = RegisterWindowMessageW(w!("TaskbarCreated"));
-        let active = Shell_NotifyIconW(NIM_ADD, &entry) != 0;
-        notify(Notice::Tray(active));
+        let mut ole_ready = false;
+        let mut health = Health {
+            icon: false,
+            drop_error: Some(String::new()),
+        };
+        let mut next_retry = Instant::now();
+        let mut published = None;
+        let mut observer = None;
+        let mut watching = false;
+        let threshold = vec2(
+            GetSystemMetrics(SM_CXDRAG).max(1) as f32,
+            GetSystemMetrics(SM_CYDRAG).max(1) as f32,
+        );
         let mut trigger = Trigger::default();
         let mut bounds = Bounds::default();
         let mut previous = None;
@@ -422,16 +514,21 @@ fn agent(
         let mut total = 0;
         let mut failed = false;
         let mut cancel = None::<Arc<std::sync::atomic::AtomicBool>>;
-        let mut opened = Instant::now();
-        let key = |k: VIRTUAL_KEY| GetAsyncKeyState(k as i32) < 0;
+        let mut origin = None;
         'pump: loop {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if msg.message == taskbar && taskbar != 0 {
-                    notify(Notice::Tray(Shell_NotifyIconW(NIM_ADD, &entry) != 0));
+                if msg.message == RECOVER {
+                    health.icon = false;
+                    next_retry = Instant::now();
+                } else if msg.message == PRESS {
+                    origin = Some((
+                        pos2(msg.wParam as i32 as f32, msg.lParam as i32 as f32),
+                        Instant::now(),
+                    ));
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
-                        2 => menu(hwnd, prefs.gesture),
+                        2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
                         3 | 4 => {
                             trigger.turn(choices.len(), if msg.wParam == 3 { -1 } else { 1 });
                             0
@@ -442,8 +539,10 @@ fn agent(
                         prefs.gesture = !prefs.gesture;
                         notify(Notice::Gesture(prefs.gesture));
                     } else if action == 1 || action == 3 {
-                        ShowWindowAsync(home, SW_RESTORE);
-                        SetForegroundWindow(home);
+                        if !home.is_null() {
+                            ShowWindowAsync(home, SW_RESTORE);
+                            SetForegroundWindow(home);
+                        }
                         notify(Notice::Open(action == 3));
                     }
                 } else {
@@ -462,26 +561,76 @@ fn agent(
                 }
             }
             let now = Instant::now();
-            let mut cursor = POINT::default();
-            GetCursorPos(&mut cursor);
-            let held = prefs.gesture && key(VK_CONTROL) && key(VK_LBUTTON);
-            let active = trigger.center.is_some();
-            if !prefs.gesture {
-                trigger.cancel();
+            if now >= next_retry && (!health.icon || health.drop_error.is_some()) {
+                if !health.icon {
+                    if entry.hIcon.is_null() {
+                        entry = tray(hwnd);
+                    }
+                    health.icon = register_icon(&entry);
+                }
+                if health.drop_error.is_some() {
+                    let init = if ole_ready {
+                        Ok(())
+                    } else {
+                        OleInitialize(None)
+                    };
+                    ole_ready = init.is_ok();
+                    health.drop_error = init
+                        .and_then(|()| RegisterDragDrop(handle, &target))
+                        .err()
+                        .map(|e| e.to_string());
+                }
+                if published.as_ref() != Some(&health) {
+                    if !health.icon
+                        && published.is_some()
+                        && !home.is_null()
+                        && IsWindowVisible(home) == 0
+                    {
+                        ShowWindowAsync(home, SW_SHOWNOACTIVATE);
+                        notify(Notice::Open(false));
+                    }
+                    notify(Notice::Tray(health.clone()));
+                    published = Some(health.clone());
+                }
+                next_retry = now + Duration::from_secs(2);
             }
-            if job.is_none()
-                && trigger.sample(
-                    pos2(cursor.x as f32, cursor.y as f32),
-                    held,
-                    active && key(VK_TAB),
-                    active && key(VK_ESCAPE),
-                    now,
-                )
+            let enabled = prefs.gesture && health.drop_error.is_none();
+            if enabled != watching {
+                observer = if enabled {
+                    mouse::Observer::start(hwnd)
+                } else {
+                    None
+                };
+                watching = enabled;
+                origin = None;
+            }
+            let mut input = if enabled {
+                sample(hwnd)
+            } else {
+                quick::Pointer::default()
+            };
+            // A mouse callback may run just before Windows updates the async
+            // button state. Retain the press for that short transition only.
+            if origin.is_some_and(|(_, t)| now.duration_since(t) > Duration::from_millis(150)) {
+                origin = None;
+            }
+            if input.down
+                && let Some((point, _)) = origin.take()
             {
+                input.press = Some(point);
+            }
+            let cursor = POINT {
+                x: input.at.x as i32,
+                y: input.at.y as i32,
+            };
+            let was = trigger.center;
+            if !enabled {
+                trigger = Trigger::default();
+            } else if job.is_none() && trigger.observe(input, threshold, now) {
                 trigger.turn(choices.len(), 1);
             }
-            if !active && trigger.center.is_some() {
-                opened = now;
+            if trigger.center.is_some() && (was != trigger.center || input.press.is_some()) {
+                previous = None;
                 incoming.clear();
                 choices.clear();
                 result_until = None;
@@ -532,12 +681,6 @@ fn agent(
                         }
                     }
                 }
-            }
-            if trigger.center.is_some()
-                && incoming.is_empty()
-                && now.duration_since(opened) > Duration::from_millis(900)
-            {
-                trigger.cancel();
             }
             if let Some(r) = &job {
                 loop {
@@ -605,8 +748,16 @@ fn agent(
             };
             if view != previous {
                 if let Some(v) = &view {
-                    if let Some(pixmap) = popup::render(v, bounds.size as u32, &fonts) {
-                        bounds.show(hwnd, pixmap.take())
+                    let drawn = popup::render(v, bounds.size as u32, &fonts)
+                        .ok_or_else(|| std::io::Error::other("Could not render the wheel"))
+                        .and_then(|p| bounds.show(hwnd, p.take()));
+                    if let Err(error) = drawn {
+                        trigger.cancel();
+                        ShowWindow(hwnd, SW_HIDE);
+                        ShowWindowAsync(home, SW_RESTORE);
+                        notify(Notice::Problem(format!(
+                            "Cannot display the Ctrl-drag wheel. {error}"
+                        )));
                     }
                 } else {
                     ShowWindow(hwnd, SW_HIDE);
@@ -616,7 +767,15 @@ fn agent(
             MsgWaitForMultipleObjectsEx(
                 0,
                 null(),
-                if held || previous.is_some() { 16 } else { 48 },
+                if input.down || input.modifier {
+                    8
+                } else if previous.is_some() {
+                    16
+                } else if enabled {
+                    40
+                } else {
+                    150
+                },
                 QS_ALLINPUT,
                 MWMO_INPUTAVAILABLE,
             );
@@ -624,12 +783,21 @@ fn agent(
         if let Some(flag) = cancel {
             flag.store(true, Ordering::Relaxed);
         }
-        Shell_NotifyIconW(NIM_DELETE, &entry);
-        DestroyIcon(entry.hIcon);
-        let _ = RevokeDragDrop(handle);
+        drop(observer);
+        if health.icon {
+            Shell_NotifyIconW(NIM_DELETE, &entry);
+        }
+        if !entry.hIcon.is_null() {
+            DestroyIcon(entry.hIcon);
+        }
+        if health.drop_error.is_none() {
+            let _ = RevokeDragDrop(handle);
+        }
         drop(target);
         DestroyWindow(hwnd);
-        OleUninitialize();
+        if ole_ready {
+            OleUninitialize();
+        }
     }
     Ok(())
 }
@@ -687,4 +855,110 @@ fn shell_drop_keeps_source_and_screen_position() -> anyhow::Result<()> {
     ));
     assert!(file.exists() && file.with_extension("webp").exists());
     Ok(())
+}
+
+impl Desktop {
+    pub(super) fn tray_health(&self) -> Option<&Health> {
+        self.tray.as_ref()?.health.as_ref()
+    }
+    pub(super) fn handle_close(&mut self, ctx: &Context) {
+        if self.quit || !self.prefs.tray || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if let Some(tray) = &self.tray {
+            match &tray.health {
+                Some(h) if h.icon => {
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                }
+                None if !self.pending_hide => {
+                    // A close during startup must wait for an actual shell acknowledgement.
+                    ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                    self.pending_hide = true;
+                }
+                _ => {} // Never leave an invisible process without a working icon.
+            }
+        }
+    }
+
+    pub(super) fn windows_controls(&mut self, ui: &Ui, t: Palette, right: f32, y: f32) {
+        let ready = self.can_gesture();
+        let enabled = self.prefs.gesture;
+        let title = match (ready, enabled) {
+            (true, true) => "Ctrl + drag on",
+            (true, false) => "Ctrl + drag off",
+            _ => "Ctrl + drag status",
+        };
+        if button(
+            ui,
+            "quick-ctrl",
+            box_at(right - 282., y - 17., 152., 34.),
+            title,
+            "",
+            if enabled && ready {
+                blend(t.panel, t.accent, 0.13)
+            } else {
+                t.field
+            },
+            if enabled && ready { t.accent } else { t.fg },
+        )
+        .on_hover_text(if ready {
+            "Toggle Ctrl + drag in Explorer and on the desktop"
+        } else {
+            "See Windows status in General"
+        })
+        .clicked()
+        {
+            if ready {
+                self.prefs.gesture = !enabled;
+                self.save_profile();
+            } else {
+                self.modal = Some(Dialog::General);
+            }
+        }
+        let icon = self.tray_health().is_some_and(|s| s.icon);
+        if button(
+            ui,
+            "quick-tray",
+            box_at(right - 120., y - 17., 120., 34.),
+            if icon { "Hide to tray" } else { "Tray status" },
+            "",
+            t.field,
+            t.fg,
+        )
+        .on_hover_text(if icon {
+            "Keep Filee running in the Windows notification area"
+        } else {
+            "See Windows status in General"
+        })
+        .clicked()
+        {
+            if icon {
+                ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
+            } else {
+                self.modal = Some(Dialog::General);
+            }
+        }
+    }
+
+    pub(super) fn windows_status(&self, ui: &mut Ui) {
+        if let Some(health) = self.tray_health() {
+            ui.small(if health.icon {
+                "Tray icon registered. Check the hidden icons arrow beside the Windows clock."
+            } else {
+                "Waiting for the Windows tray. Filee retries every two seconds. Closing now exits."
+            });
+            if let Some(error) = &health.drop_error {
+                ui.small(format!(
+                    "Explorer drop target unavailable. Retrying. {error}"
+                ));
+            } else if self.prefs.gesture {
+                ui.small("Ctrl + drag is ready. Drag a file in Explorer or on the desktop.");
+            }
+        } else if self.tray.is_some() {
+            ui.small("Connecting to Windows…");
+        } else {
+            ui.small("Windows tray and Ctrl + drag are unavailable. Restart Filee.");
+        }
+    }
 }

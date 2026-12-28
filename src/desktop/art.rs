@@ -1,5 +1,5 @@
+use crate::catalog::category;
 use eframe::egui::*;
-use filee_rs::catalog::category;
 use std::f32::consts::{FRAC_PI_2, TAU};
 pub const MINT: Color32 = Color32::from_rgb(104, 233, 194);
 pub const NIGHT: Color32 = Color32::from_rgb(11, 21, 28);

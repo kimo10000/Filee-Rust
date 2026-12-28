@@ -1,5 +1,5 @@
 use super::*;
-use filee_rs::{Conflict, PRESETS};
+use crate::{Conflict, PRESETS};
 impl Desktop {
     pub(super) fn dialogs(&mut self, ctx: &Context, t: Palette, choices: &[&'static str]) {
         let dialog = self.modal.unwrap();

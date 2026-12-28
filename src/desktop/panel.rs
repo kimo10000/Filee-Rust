@@ -559,9 +559,9 @@ impl Desktop {
                 "Text export   ·   LibreOffice preserves layout".to_owned()
             } else {
                 match self.settings.conflict {
-                    filee_rs::Conflict::Number => "Duplicate names get a number".to_owned(),
-                    filee_rs::Conflict::Skip => "Existing files are skipped".to_owned(),
-                    filee_rs::Conflict::Overwrite => "Existing outputs will be replaced".to_owned(),
+                    crate::Conflict::Number => "Duplicate names get a number".to_owned(),
+                    crate::Conflict::Skip => "Existing files are skipped".to_owned(),
+                    crate::Conflict::Overwrite => "Existing outputs will be replaced".to_owned(),
                 }
             };
             label(

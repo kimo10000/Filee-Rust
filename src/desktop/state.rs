@@ -1,5 +1,5 @@
 use super::*;
-use filee_rs::{profile::WatchRule, watch};
+use crate::{profile::WatchRule, watch};
 use std::{
     collections::HashMap,
     sync::{atomic::AtomicBool, mpsc::Sender},
@@ -10,7 +10,9 @@ pub(super) enum Notice {
     Problem(String),
     Stopped(PathBuf),
     #[cfg(windows)]
-    Tray(bool),
+    Tray(gesture::Health),
+    #[cfg(windows)]
+    AgentStopped(String),
     #[cfg(windows)]
     Gesture(bool),
     #[cfg(windows)]
@@ -165,10 +167,21 @@ impl Desktop {
                     self.background.running.remove(&root);
                 }
                 #[cfg(windows)]
-                Notice::Tray(active) => {
+                Notice::Tray(health) => {
                     if let Some(tray) = &mut self.tray {
-                        tray.active = active;
+                        let visible = health.icon;
+                        tray.health = Some(health);
+                        if std::mem::take(&mut self.pending_hide) && visible {
+                            _ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                        }
                     }
+                }
+                #[cfg(windows)]
+                Notice::AgentStopped(error) => {
+                    self.tray = None;
+                    self.pending_hide = false;
+                    self.problem(format!("Tray and Ctrl + drag unavailable. {error}"));
+                    self.show_home(_ctx);
                 }
                 #[cfg(windows)]
                 Notice::Gesture(enabled) => {
@@ -205,6 +218,7 @@ impl Desktop {
     }
     #[cfg(windows)]
     fn show_home(&mut self, ctx: &Context) {
+        self.pending_hide = false;
         self.home = true;
         self.modal = None;
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));

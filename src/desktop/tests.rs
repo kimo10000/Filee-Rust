@@ -224,3 +224,64 @@ fn independent_quick_drop_respects_pins_and_multi_file_compatibility() {
     let options = quick::choices(&files, &engines, &prefs);
     assert!(!options.contains(&"avif") && !options.contains(&"pdf") && options.contains(&"zip"));
 }
+
+#[test]
+fn explorer_drag_accepts_late_ctrl_and_stays_open_until_mouse_up() {
+    use quick::{Pointer, Trigger};
+    let now = Instant::now();
+    let threshold = vec2(4., 4.);
+    let mut trigger = Trigger::default();
+    let mut input = Pointer {
+        down: true,
+        at: pos2(207., 38.),
+        ..Default::default()
+    };
+    trigger.observe(input, threshold, now);
+    input.at.x += 32.;
+    trigger.observe(input, threshold, now);
+    assert_eq!(trigger.center, None, "plain drags must pass through");
+    input.modifier = true;
+    trigger.observe(input, threshold, now);
+    let center = input.at;
+    assert_eq!(trigger.center, Some(center));
+    input.at.y += 96.;
+    input.modifier = false;
+    trigger.observe(input, threshold, now + Duration::from_secs(5));
+    assert_eq!(trigger.center, Some(center));
+    input.down = false;
+    trigger.observe(input, threshold, now + Duration::from_secs(6));
+    assert_eq!(trigger.center, Some(center), "wait for an OLE drop");
+    trigger.observe(input, threshold, now + Duration::from_secs(7));
+    assert_eq!(trigger.center, None);
+}
+#[test]
+fn quick_press_keeps_the_real_origin_and_ctrl_click_is_not_a_drag() {
+    use quick::{Pointer, Trigger};
+    let now = Instant::now();
+    let threshold = vec2(4., 4.);
+    let origin = pos2(-200., 315.);
+    let mut input = Pointer {
+        at: origin,
+        press: Some(origin),
+        down: true,
+        modifier: true,
+        ..Default::default()
+    };
+    let mut trigger = Trigger::default();
+    trigger.observe(input, threshold, now);
+    assert_eq!(trigger.center, None);
+    // A fast movement between consecutive polls.
+    input.at.x += 25.;
+    trigger.observe(input, threshold, now);
+    assert_eq!(trigger.center, Some(input.at));
+    input.press = None;
+    input.escape = true;
+    trigger.observe(input, threshold, now);
+    input.escape = false;
+    input.at.x += 50.;
+    trigger.observe(input, threshold, now);
+    assert_eq!(
+        trigger.center, None,
+        "Esc must suppress the rest of this drag"
+    );
+}

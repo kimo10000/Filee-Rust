@@ -44,6 +44,16 @@ pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> 
     options
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Pointer {
+    pub at: Pos2,
+    pub press: Option<Pos2>,
+    pub down: bool,
+    pub modifier: bool,
+    pub tab: bool,
+    pub escape: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Trigger {
     start: Option<Pos2>,
@@ -54,10 +64,29 @@ pub(super) struct Trigger {
     blocked: bool,
 }
 impl Trigger {
+    #[cfg(any(not(windows), test))]
+    pub fn sample(&mut self, pt: Pos2, held: bool, tab: bool, esc: bool, now: Instant) -> bool {
+        self.observe(
+            Pointer {
+                at: pt,
+                press: None,
+                down: held,
+                modifier: held,
+                tab,
+                escape: esc,
+            },
+            Vec2::splat(7.),
+            now,
+        )
+    }
     /// Keep the target alive briefly after button-up. Some window systems
     /// post the drop on the following iteration of the event loop.
-    pub fn sample(&mut self, pt: Pos2, held: bool, tab: bool, esc: bool, now: Instant) -> bool {
-        if !held {
+    pub fn observe(&mut self, input: Pointer, threshold: Vec2, now: Instant) -> bool {
+        if input.escape && self.center.is_some() {
+            self.cancel();
+            return false;
+        }
+        if !input.down {
             self.start = None;
             self.blocked = false;
             if self.center.is_some()
@@ -66,17 +95,30 @@ impl Trigger {
             {
                 *self = Self::default();
             }
-        } else if esc {
-            self.cancel();
-        } else if !self.blocked {
+        } else {
+            if input.press.is_some() || self.released.is_some() {
+                *self = Self {
+                    start: input.press,
+                    ..Default::default()
+                };
+            }
+            if self.blocked {
+                return false;
+            }
+            // Track the primary button separately. Ctrl may come after the
+            // drag has moved, and can be released before the file is dropped.
             self.released = None;
-            let from = *self.start.get_or_insert(pt);
-            if self.center.is_none() && pt.distance(from) > 7. {
-                self.center = Some(pt);
+            let from = *self.start.get_or_insert(input.at);
+            let delta = (input.at - from).abs();
+            if input.modifier
+                && self.center.is_none()
+                && (delta.x > threshold.x || delta.y > threshold.y)
+            {
+                self.center = Some(input.at);
             }
         }
-        let flip = tab && !self.held_tab;
-        self.held_tab = tab;
+        let flip = input.tab && !self.held_tab;
+        self.held_tab = input.tab;
         flip && self.center.is_some()
     }
     pub fn turn(&mut self, len: usize, delta: isize) {

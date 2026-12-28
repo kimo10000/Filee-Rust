@@ -12,7 +12,7 @@ pub(super) struct Thumbnails {
     loading: Option<Receiver<(PathBuf, Option<ColorImage>)>>,
 }
 fn preview(path: &Path, limit: u32) -> Option<ColorImage> {
-    let img = filee_rs::preview(path, limit).ok()?;
+    let img = crate::preview(path, limit).ok()?;
     Some(ColorImage::from_rgba_unmultiplied(
         [img.width() as usize, img.height() as usize],
         img.as_raw(),
@@ -98,7 +98,8 @@ impl Desktop {
     pub(super) fn can_gesture(&self) -> bool {
         #[cfg(windows)]
         {
-            self.tray.is_some()
+            self.tray_health()
+                .is_some_and(|health| health.drop_error.is_none())
         }
         #[cfg(not(windows))]
         {
@@ -501,6 +502,9 @@ impl Desktop {
                     true,
                 );
                 let active = self.prefs.gesture && self.can_gesture();
+                #[cfg(windows)]
+                self.windows_controls(ui, t, right, r.top() + 44.);
+                #[cfg(not(windows))]
                 if active {
                     let text = if cfg!(target_os = "macos") {
                         "Option + drag on"
@@ -779,25 +783,38 @@ impl Desktop {
         match dialog {
             Dialog::General => {
                 let gesture = self.can_gesture();
-                ui.add_enabled(
-                    gesture,
-                    Checkbox::new(
-                        &mut self.prefs.gesture,
-                        if cfg!(target_os = "macos") {
-                            "Open the donut with Option + drag"
-                        } else {
-                            "Open the donut with Ctrl + drag"
-                        },
-                    ),
-                );
+                let switched = ui
+                    .add_enabled(
+                        gesture,
+                        Checkbox::new(
+                            &mut self.prefs.gesture,
+                            if cfg!(target_os = "macos") {
+                                "Open the donut with Option + drag"
+                            } else {
+                                "Open the donut with Ctrl + drag"
+                            },
+                        ),
+                    )
+                    .changed();
+                if switched {
+                    self.save_profile();
+                }
+                #[cfg(not(windows))]
                 if !gesture {
                     ui.small("Global drop is unavailable here. Drop files on Home instead.");
                 }
                 #[cfg(windows)]
-                ui.checkbox(
-                    &mut self.prefs.tray,
-                    "Keep Filee in the system tray after closing Home",
-                );
+                if ui
+                    .checkbox(
+                        &mut self.prefs.tray,
+                        "Keep Filee in the system tray after closing Home",
+                    )
+                    .changed()
+                {
+                    self.save_profile();
+                }
+                #[cfg(windows)]
+                self.windows_status(ui);
                 ui.checkbox(&mut self.prefs.collect, "Collect dropped files in a list");
                 ui.checkbox(
                     &mut self.prefs.remember,
@@ -909,7 +926,7 @@ impl Desktop {
                     .presets
                     .iter()
                     .map(|(n, s)| (n.as_str(), s.target.as_str(), false))
-                    .chain(filee_rs::PRESETS.iter().map(|p| (p.id, p.target, true)))
+                    .chain(crate::PRESETS.iter().map(|p| (p.id, p.target, true)))
                 {
                     ui.horizontal(|ui| {
                         let selected = self.prefs.shortcuts.get(target).is_some_and(|s| s == name);

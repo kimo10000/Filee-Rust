@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, process::ExitCode, sync::atomic::Ordering, time::Duration};
 
 #[cfg(feature = "desktop")]
-mod desktop;
+use filee_rs::desktop;
 
 #[derive(Parser)]
 #[command(

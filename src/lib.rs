@@ -2,6 +2,8 @@
 mod archive;
 pub mod batch;
 pub mod catalog;
+#[cfg(feature = "desktop")]
+pub mod desktop;
 mod document;
 mod external;
 mod pdf;
