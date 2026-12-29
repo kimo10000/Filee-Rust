@@ -327,3 +327,84 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+mod release_ui {
+    use super::*;
+    use eframe::egui::Event as InputEvent;
+
+    fn draw(ctx: &Context, app: &mut Desktop, events: Vec<InputEvent>) -> FullOutput {
+        let input = RawInput {
+            screen_rect: Some(box_at(0., 0., 895., 640.)),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| app.draw(ctx))
+    }
+
+    fn positions(output: &FullOutput, label: &str) -> Vec<Pos2> {
+        output.shapes.iter().filter_map(|item| {
+            if let Shape::Text(text) = &item.shape {
+                if text.galley.text()==label {
+                    let center=text.pos+text.galley.size()*0.5;
+                    assert!(item.clip_rect.contains(center), "Clipped label {label} at {center:?}");
+                    assert!(box_at(0.,0.,895.,640.).contains(center));
+                    return Some(center);
+                }
+            }
+            None
+        }).collect()
+    }
+
+    fn click(ctx: &Context, app: &mut Desktop, pos: Pos2) -> FullOutput {
+        let press=|pressed| vec![InputEvent::PointerMoved(pos),InputEvent::PointerButton {
+            pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default(),
+        }];
+        draw(ctx,app,vec![InputEvent::PointerMoved(pos)]);
+        draw(ctx,app,press(true));
+        draw(ctx,app,press(false))
+    }
+
+    #[test]
+    fn release_click_optional_engine() {
+        if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+            || std::env::var("RILE_LIVE_UI_TEST").as_deref()!=Ok("0.4.1") { return; }
+        let ctx = Context::default();
+        configure(&ctx);
+        let mut app = Desktop::new(vec![], Engines::discover());
+        app.dark = true;
+        app.modal = Some(Dialog::Engines);
+        assert_eq!(app.downloads.available.as_ref().unwrap().len(),7);
+        assert!(app.engines.0.is_empty());
+        for _ in 0..4 { draw(&ctx, &mut app, vec![]); }
+        let out=draw(&ctx,&mut app,vec![]);
+        let manual=positions(&out,"Manual downloads");
+        let download=positions(&out,"Download");
+        assert_eq!(manual.len(),1);
+        assert_eq!(download.len(),7);
+        assert_eq!(positions(&out,"Install from file…").len(),1);
+        let result=click(&ctx,&mut app,manual[0]);
+        assert!(result.platform_output.commands.iter().any(|c| matches!(c, OutputCommand::OpenUrl(u) if u.url=="https://github.com/kimo10000/Rile/releases/tag/v0.4.1")));
+        assert!(app.downloads.job.is_none());
+        println!("The manual link opens the exact v0.4.1 release URL.");
+        assert!(catalog::route("png","jxl",&app.engines).is_err());
+        click(&ctx,&mut app,download[1]);
+        assert_eq!(app.downloads.job.as_ref().unwrap().active,"magick");
+        let start = std::time::Instant::now();
+        while app.downloads.job.is_some() {
+            assert!(start.elapsed()<Duration::from_secs(180));
+            thread::sleep(Duration::from_millis(40));
+            draw(&ctx,&mut app,vec![]);
+        }
+        assert_eq!(app.downloads.note,"");
+        assert!(app.engines.bundled("magick"));
+        assert_eq!(app.engines.0.len(),1);
+        assert!(catalog::route("png","jxl",&app.engines).is_ok());
+        for _ in 0..3 { draw(&ctx, &mut app, vec![]); }
+        let out=draw(&ctx,&mut app,vec![]);
+        assert_eq!(positions(&out,"Download").len(),6);
+        assert_eq!(positions(&out,"Ready").len(),1);
+        println!("Clicking ImageMagick downloaded one verified pack. JXL appeared without a restart.");
+    }
+}

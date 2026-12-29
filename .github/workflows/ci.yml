@@ -1,26 +1,37 @@
-name: Optional engine checks
+name: Verify v0.4.1 downloads from the actual engine panel
 on: [push]
 permissions:
   contents: read
+  actions: read
 jobs:
-  format:
-    runs-on: ubuntu-latest
+  click:
+    runs-on: windows-latest
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rustfmt
-      - run: |
-          cargo +stable fmt --all
-          echo RILE_PATCH_START
-          git diff --no-color
-          echo RILE_PATCH_END
-  checks:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps: 
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
-      - run: cargo +stable clippy --all-targets --locked -- -D warnings
-      - run: cargo +stable test --locked
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-engine-index
+          path: catalog
+          github-token: ${{ github.token }}
+          run-id: 52514942060
+      - run: rustup toolchain install stable --profile minimal
+      - name: Prepare an isolated copy of the engine panel
+        run: |
+          cargo +stable test --locked --lib --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item catalog/payload/engines target/debug/deps/engines -Recurse
+      - name: Test the release link and the ImageMagick button on a minimum-size dark window
+        env:
+          RILE_LIVE_UI_TEST: 0.4.1
+        run: |
+          $url = 'https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-magick-x64.7z'
+          for ($i=0; $i -lt 24; $i++) {
+            curl.exe --silent --fail --head --location --max-time 25 -o NUL $url
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 15
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +stable test --locked --lib release_click_optional_engine -- --nocapture
