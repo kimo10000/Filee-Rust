@@ -64,7 +64,15 @@ def check(root, work):
         failed.append("Office and PDF text")
         traceback.print_exception(error)
     try:
-        ocr = convert(png, "txt", "ocr")
+        exe = tools["tesseract"]
+        source = work / "صورة.png"
+        source.write_bytes(png.read_bytes())
+        ocr = work / "النتيجة.txt"
+        with source.open("rb") as image, ocr.open("wb") as stream:
+            subprocess.run([exe, "stdin", "stdout", "-l", "eng+ara", "--tessdata-dir", "./tessdata"],
+                           cwd=exe.parent, stdin=image, stdout=stream, check=True, timeout=60,
+                           env={key: val for key, val in env.items() if key != "TESSDATA_PREFIX"})
+        print("OCR through file handles:", ocr.read_text(encoding="utf-8"))
         if "portable" not in ocr.read_text(encoding="utf-8").lower():
             raise RuntimeError(f"OCR did not recover sample text: {ocr.read_bytes()!r}")
     except Exception as error:
