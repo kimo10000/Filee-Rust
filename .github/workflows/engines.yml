@@ -1,0 +1,28 @@
+name: Portable Windows tools
+on:
+  workflow_call:
+  push:
+    branches: ["release/**"]
+    paths:
+      - packaging/engines.py
+      - packaging/ENGINES.txt
+      - .github/workflows/engines.yml
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare portable programs and sources
+        run: python packaging/engines.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rile-engines
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
