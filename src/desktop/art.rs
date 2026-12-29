@@ -1,4 +1,5 @@
 use crate::catalog::category;
+use crate::profile::Accent;
 use eframe::egui::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 pub const MINT: Color32 = Color32::from_rgb(104, 233, 194);
@@ -26,8 +27,22 @@ pub struct Palette {
     pub sub: Color32,
     pub accent: Color32,
 }
+impl Accent {
+    pub(super) fn rgb(self, dark: bool) -> u32 {
+        let (light, night) = match self {
+            Self::Classic => (0x6257b6, 0x68e9c2),
+            Self::Blue => (0x215bc6, 0x85b9ff),
+            Self::Teal => (0x007565, 0x49dfca),
+            Self::Amber => (0xa04b00, 0xffbe62),
+            Self::Rose => (0xb52958, 0xff91b1),
+            Self::Violet => (0x7739bd, 0xc7a2ff),
+        };
+        if dark { night } else { light }
+    }
+}
 impl Palette {
-    pub fn new(dark: bool) -> Self {
+    pub fn new(dark: bool, choice: Accent) -> Self {
+        let accent = rgb(choice.rgb(dark));
         if dark {
             Self {
                 dark,
@@ -37,7 +52,7 @@ impl Palette {
                 line: rgb(0x303747),
                 fg: rgb(0xf4f6fb),
                 sub: rgb(0xa2aec2),
-                accent: MINT,
+                accent,
             }
         } else {
             Self {
@@ -48,9 +63,12 @@ impl Palette {
                 line: rgb(0xdce3ed),
                 fg: rgb(0x19212e),
                 sub: rgb(0x566781),
-                accent: rgb(0x6257b6),
+                accent,
             }
         }
+    }
+    pub fn on_accent(self) -> Color32 {
+        if self.dark { NIGHT } else { Color32::WHITE }
     }
     pub fn tint(self, c: Color32) -> Color32 {
         if self.dark { c } else { blend(c, NIGHT, 0.42) }
@@ -403,7 +421,7 @@ pub fn tone(fmt: &str) -> Color32 {
         "png" => 0x6eebc1,
         "pdf" => 0xff939b,
         "gif" => 0xe5a2ff,
-        "zip" | "tar" | "tar.gz" | "gz" => 0xf8d77a,
+        "zip" | "7z" | "rar" | "tar" | "tar.gz" | "gz" => 0xf8d77a,
         _ => match category(fmt) {
             "image" => 0x7cddcc,
             "video" => 0xc2a6ff,

@@ -16,10 +16,22 @@ pub struct WatchRule {
     pub target: String,
     pub recursive: bool,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Accent {
+    #[default]
+    Classic,
+    Blue,
+    Teal,
+    Amber,
+    Rose,
+    Violet,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub dark: bool,
+    pub accent: Accent,
     pub gesture: bool,
     pub tray: bool,
     pub collect: bool,
@@ -35,6 +47,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             dark: false,
+            accent: Accent::default(),
             gesture: true,
             tray: true,
             collect: false,
@@ -172,6 +185,9 @@ impl Profile {
             .and_then(|id| self.preset(id))
             .filter(|s| s.target == target)
             .unwrap_or_else(|| reusable(&self.defaults));
+        if s.output.is_none() {
+            s.output.clone_from(&self.defaults.output);
+        }
         s.target = target.into();
         s
     }

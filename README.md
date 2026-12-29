@@ -2,7 +2,7 @@
 
 Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Release in the center of the wheel to cancel without opening Home.
 
-**[Download for Windows x64](../../releases/download/v0.2.6/Rile-0.2.6-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+**[Download for Windows x64](../../releases/download/v0.3.0/Rile-0.3.0-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
 
 <a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
@@ -45,20 +45,34 @@ Rile is written in Rust and runs without .NET. It has no upload service, telemet
 - Rile starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Opening the executable again leaves the running instance in the tray.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. Left-click the tray icon to open the drop wheel for 20 seconds without a shortcut.
 - Release in the center, between formats, or over the blank rim to cancel. Rile stays in the tray and leaves the batch list untouched.
-- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
-- Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
+- Right-click the icon for **Ctrl + drag**, **Open Home**, **Settings**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
+- Settings, watch folders and history work in the background. **Settings → General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
 - The tray release contains one executable. The separate **rile.exe** CLI remains available from the full Windows Actions artifact and from source. Use `rile gui` for an explicit Home request.
 
-### Start with Windows
+### Personalize Rile
 
-Right-click the tray icon, choose **Open Home**, then open **General** and check **Start with Windows**. It is off by default. At your next sign-in, Rile starts in the tray without opening Home. Uncheck it to remove the startup entry for your Windows account.
+Right-click the tray icon and choose **Settings**, or open **Settings** in the Home sidebar.
 
-Keep the extracted folder in a permanent location. After moving or upgrading Rile, open the new copy and choose **General → Use this copy** if the old folder is still registered. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
+| Tab | Options |
+| --- | --- |
+| General | Enable **Start with Windows** to launch in the tray when you sign in. This is off by default and applies only to your Windows account. You can also change Ctrl + drag, batch collection and history. |
+| Appearance | Choose a light or dark theme and one of six accent colors. The preview and Ctrl wheel reflect the selected color. |
+| Saving | Choose **Next to the original file** or **In a selected folder**. This applies to quick drops and new batches. A preset can specify a different destination. **Save to** in the editor changes only the current batch. Watch folders keep their own output location. |
+
+Keep the extracted folder in a permanent location. If you move or upgrade Rile after enabling startup, open the new copy and select **Settings → General → Use this copy**. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
 
 <details>
-  <summary>Show the Start with Windows checkbox</summary>
-  <img src="assets/demo/general.png" width="960" alt="Rile General settings with Start with Windows unchecked below the tray status">
+  <summary>View the three Settings tabs</summary>
+  <img src="assets/demo/general.png" width="900" alt="General tab with Start with Windows, Ctrl drag and history controls">
+  <img src="assets/demo/appearance.png" width="900" alt="Appearance tab with dark theme, six accent colors and a live preview">
+  <img src="assets/demo/saving.png" width="900" alt="Saving tab with the original folder selected and a button to choose another folder">
 </details>
+
+### 7z and RAR
+
+Drop files or a folder on **7Z** or **RAR** to create an archive. Drop one archive on **Extract** to unpack it, or choose another archive format to repack its contents. Use **Tab** to reach additional formats. All three actions work offline without installing 7-Zip or WinRAR.
+
+Use single-volume archives without passwords. The 7z and RAR readers limit decoder dictionaries to 256 MiB. Rile normally writes compressed RAR5. If a selection contains a zero-byte file, it writes an uncompressed RAR4 archive so readers that reject empty RAR5 members can still open it.
 
 ### Linux and macOS
 
@@ -76,7 +90,7 @@ Keep the extracted folder in a permanent location. After moving or upgrading Ril
 ## Batch jobs and settings
 
 - **Batch list** queues files for editing. Use the row arrows to change order. Select PDF with multiple files to merge them. Use **Crop** on a single supported image to draw a crop or choose a centered ratio. **Options** sets image size, rotation, grayscale, PDF range, split size or part count, DPI, output ZIP and file conflicts. Choose **Save to**, then **Convert files** or Ctrl+Enter (Cmd+Enter on macOS).
-- **General** enables list collection for Home drops. Collected lists clear on success. Turn off recent history storage to keep records only in memory. **Clear** removes records without touching outputs.
+- **Settings → General** enables list collection for Home drops. Collected lists clear on success. Turn off recent history storage to keep records only in memory. **Clear** removes records without touching outputs.
 - **Donut toolbar** lets you rearrange formats for each input category by dragging or using the arrows. Only compatible targets are shown during a drop.
 - **Presets** saves a named target, quality, dimensions, rotation, grayscale, DPI and destination. Select **Quick** to use it for that format on the donut. Use the same name with `rile convert --preset`. Presets omit batch page ranges, split, merge, ZIP, crop, and replacement of existing files.
 - **Watch folders** automatically converts new or changed files after they settle for two seconds. Each watch writes into its own `converted` subfolder and resumes when Rile starts. It leaves the original files in place.
@@ -104,6 +118,9 @@ rile convert table.csv --to xlsx
 rile convert report.docx --to txt --json
 rile convert movie.mp4 --to mp3
 rile convert folder notes.txt --to zip
+rile convert folder --to 7z
+rile convert folder.7z --to rar
+rile convert folder.rar --to extract
 rile convert archive.tar.gz --to extract
 rile watch inbox --to pdf --recursive --settle 5
 rile help convert
@@ -127,7 +144,7 @@ The watcher waits for new or changed files to settle and mirrors subfolders into
 | DOCX, PPTX, ODT, ODP, HWPX, EPUB | Extract paragraphs and reflow the text into another document or page images. Complex layout, embedded graphics, styles and exact reading order can be lost. |
 | CSV, TSV, XLSX, XLS, XLSB, XLSM, ODS | First worksheet to CSV, TSV, XLSX, JSON records, JSON Lines, YAML, TOML, HTML, Markdown, text or simple text PDF. Tables need unique, nonempty headers. CSV fields stay strings. XLSX export writes formula-like text as literal cells. Spreadsheet styles and formulas are not preserved. |
 | JSON, JSON Lines, YAML and TOML | Convert structured values between these encodings. An array of objects can become a table. Top-level arrays are wrapped in a rows key for TOML. Some types, including nulls, cannot be represented in TOML. |
-| Files and folders | Combine into ZIP, TAR or TAR.GZ, or gzip an individual file. Extract and repack ZIP-based archives, TAR, TAR.GZ and GZ. Extraction rejects unsafe paths and links and limits output to 4 GiB and 50,000 entries. |
+| Files and folders | Combine into ZIP, 7z, RAR, TAR or TAR.GZ, or gzip an individual file. Extract and repack ZIP-based archives, 7z, RAR, TAR, TAR.GZ and GZ. Extraction rejects unsafe paths and links and limits output to 4 GiB and 50,000 entries. |
 
 ## Optional local engines
 
@@ -160,6 +177,8 @@ cargo clippy --release --locked --all-targets -- -D warnings
 ```
 
 Use a normal default-feature build for the desktop app. The no-default-features build produces a CLI-only executable with the same name. The repository includes a GitHub Actions build matrix for Windows, Linux and macOS.
+
+The release workflow checks the Windows ZIP hash and runs the extracted application with a clean profile on Windows Server 2022 and 2025 runners. These checks cover tray launch, relaunch and exit. Windows 10 and 11 desktop sessions still need direct testing.
 
 The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests launch the standalone executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a Windows OLE drag and the resulting conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 

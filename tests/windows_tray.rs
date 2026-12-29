@@ -27,7 +27,10 @@ impl Drop for Process {
 }
 impl Process {
     fn launch(root: &Path) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_rile-desktop"))
+        let exe = std::env::var_os("RILE_PACKAGED_EXE")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_rile-desktop").into());
+        let child = Command::new(exe)
+            .current_dir(root)
             .env("APPDATA", root)
             .spawn()
             .unwrap();
@@ -64,6 +67,10 @@ fn tray_executable_stays_hidden_on_launch_relaunch_and_quit() {
         if !FindWindowW(class, null()).is_null()
             || !FindWindowW(w!("FileeRust.QuickDrop"), null()).is_null()
         {
+            assert!(
+                std::env::var_os("RILE_PACKAGED_EXE").is_none(),
+                "Another Rile instance prevents package verification"
+            );
             return;
         }
         let mut first = Process::launch(profile.path());

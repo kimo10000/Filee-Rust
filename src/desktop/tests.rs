@@ -389,3 +389,94 @@ fn tray_animation_and_cache_follow_dpi_theme_and_hover() {
     let high_dpi = cache.pixels(&view, 2 * size, &fonts).unwrap();
     assert_eq!(high_dpi.len(), (2 * size as usize).pow(2) * 4);
 }
+
+#[test]
+fn settings_and_quick_output_survive_relaunch_and_batch_overrides() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("prefs/settings.json");
+    let folder = tmp.path().join("My files مصر");
+    let one_time = tmp.path().join("Only this batch");
+    fs::create_dir_all(&folder)?;
+    let mut app = Desktop::new(vec![], Engines::default());
+    app.save_path = Some(file.clone());
+    app.prefs.accent = profile::Accent::Blue;
+    app.dark = true;
+    app.prefs.shortcuts.insert("zip".into(), "to-zip".into());
+    app.set_destination(Some(folder.clone()));
+    let source = tmp.path().join("sample.txt");
+    fs::write(&source, b"Portable")?;
+    app.add(vec![source.clone()]);
+    app.settings.output = Some(one_time);
+    app.save_profile();
+    let saved = Profile::load(&file)?;
+    assert_eq!(saved.accent, profile::Accent::Blue);
+    assert!(saved.dark);
+    assert_eq!(saved.quick("zip").output.as_deref(), Some(folder.as_path()));
+    assert_eq!(saved.quick("rar").output.as_deref(), Some(folder.as_path()));
+    app.launch(saved.quick("7z"), true);
+    let ctx = Context::default();
+    complete(&ctx, &mut app);
+    assert!(folder.join("sample.7z").is_file());
+    assert_eq!(app.settings.output, Some(folder));
+    app.set_destination(None);
+    assert!(Profile::load(&file)?.quick("7z").output.is_none());
+    Ok(())
+}
+
+#[test]
+fn settings_tabs_render_and_wheel_uses_the_selected_color() {
+    use quick::popup::*;
+    let ctx = Context::default();
+    configure(&ctx);
+    let mut app = Desktop::new(vec![], Engines::default());
+    app.modal = Some(Dialog::General);
+    for tab in [
+        preferences::Tab::General,
+        preferences::Tab::Appearance,
+        preferences::Tab::Saving,
+    ] {
+        app.tab = tab;
+        for dark in [true, false] {
+            app.dark = dark;
+            frame(&ctx, &mut app, vec![], vec![]);
+            assert!(app.modal == Some(Dialog::General));
+        }
+    }
+    let mut view = View {
+        options: PREVIEW.to_vec(),
+        hot: Some(PREVIEW[0]),
+        ..Default::default()
+    };
+    let fonts = fonts();
+    let mut cache = Frames::default();
+    let size = SIZE as u32;
+    let pos = 4 * (30 * size as usize + size as usize / 2);
+    for key in [
+        profile::Accent::Blue,
+        profile::Accent::Teal,
+        profile::Accent::Amber,
+        profile::Accent::Rose,
+        profile::Accent::Violet,
+    ] {
+        view.accent = key;
+        let pixels = cache.pixels(&view, size, &fonts).unwrap();
+        let color = Palette::new(false, key).accent;
+        assert_eq!(
+            &pixels[pos..pos + 4],
+            &[color.b(), color.g(), color.r(), 255]
+        );
+    }
+}
+
+#[test]
+fn wheel_supports_7z_and_rar_with_no_external_programs() {
+    let engines = Engines::default();
+    let prefs = Profile::default();
+    let options = quick::choices(&["sample.txt".into(), "view.png".into()], &engines, &prefs);
+    assert!(options.contains(&"7z") && options.contains(&"rar"));
+    for (archive, other) in [("data.7Z", "rar"), ("data.RAR", "7z")] {
+        let options = quick::choices(&[archive.into()], &engines, &prefs);
+        assert_eq!(options.first(), Some(&"extract"));
+        assert!(options.contains(&other));
+    }
+}

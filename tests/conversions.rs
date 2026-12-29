@@ -246,6 +246,79 @@ fn repack_folder_and_extract() {
     );
 }
 #[test]
+fn portable_archives_preserve_directories_unicode_and_empty_files() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("Rile photos");
+    fs::create_dir_all(dir.join("empty")).unwrap();
+    fs::create_dir_all(dir.join("nested")).unwrap();
+    let bytes = "تجربة Rile ".repeat(16000);
+    fs::write(dir.join("nested/مصر.txt"), &bytes).unwrap();
+    fs::write(dir.join("zero.txt"), []).unwrap();
+    for (ext, other, magic) in [
+        ("7z", "rar", &b"7z\xbc\xaf\x27\x1c"[..]),
+        ("rar", "7z", &b"Rar!\x1a\x07"[..]),
+    ] {
+        let archive = one(config(ext), &dir);
+        assert!(fs::read(&archive).unwrap().starts_with(magic));
+        let repacked = one(config(other), &archive);
+        for source in [archive, repacked] {
+            let output = one(config("extract"), &source).join("Rile photos");
+            assert!(output.join("empty").is_dir());
+            assert_eq!(fs::metadata(output.join("zero.txt")).unwrap().len(), 0);
+            assert_eq!(
+                fs::read_to_string(output.join("nested/مصر.txt")).unwrap(),
+                bytes
+            );
+        }
+    }
+}
+
+#[test]
+fn compress_and_repack_regular_rar5_files() {
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("sample.bin");
+    let data = vec![0x5a; 64000];
+    fs::write(&source, &data).unwrap();
+    let rar = one(config("rar"), &source);
+    let bytes = fs::read(&rar).unwrap();
+    assert!(bytes.starts_with(b"Rar!\x1a\x07\x01\x00"));
+    assert!(bytes.len() < data.len());
+    let zip = one(config("zip"), &rar);
+    let extracted = one(config("extract"), &zip);
+    assert_eq!(fs::read(extracted.join("sample.bin")).unwrap(), data);
+}
+
+#[test]
+fn unsafe_7z_entries_are_rejected_even_with_windows_separators() {
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("source");
+    fs::write(&source, b"Contents").unwrap();
+    let archive = tmp.path().join("unsafe.7z");
+    for path in ["../escape", r"..\escape", "C:/escape", "aux.txt"] {
+        let mut writer = sevenz_rust2::ArchiveWriter::new(File::create(&archive).unwrap()).unwrap();
+        let entry = sevenz_rust2::ArchiveEntry::from_path(&source, path.to_owned());
+        writer
+            .push_archive_entry(entry, Some(File::open(&source).unwrap()))
+            .unwrap();
+        writer.finish().unwrap();
+        let result = &results(config("extract"), std::slice::from_ref(&archive))[0];
+        assert!(result.failed(), "{path} was accepted");
+        assert!(!tmp.path().join("escape").exists());
+    }
+}
+
+#[test]
+fn broken_archives_do_not_publish_partial_results() {
+    let tmp = tempdir().unwrap();
+    for ext in ["RAR", "7Z"] {
+        let path = tmp.path().join(format!("broken.{ext}"));
+        fs::write(&path, b"not an archive").unwrap();
+        let result = &results(config("extract"), &[path])[0];
+        assert!(result.failed() && result.outputs.is_empty());
+        assert!(!tmp.path().join("broken").exists());
+    }
+}
+#[test]
 fn malicious_archives_cannot_escape() {
     let tmp = tempdir().unwrap();
     let src = tmp.path().join("danger.zip");

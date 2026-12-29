@@ -191,6 +191,19 @@ fn background_notices_persist_settings_and_history_without_opening_home() {
 }
 
 #[test]
+fn settings_opens_from_tray_on_first_use_and_after_hiding() {
+    let mut app = Desktop::new(vec![], Engines::default());
+    assert!(app.background.tx.send(Notice::Settings).is_ok());
+    assert!(app.wait_for_home().unwrap());
+    assert!(app.modal == Some(Dialog::General));
+    app.modal = None;
+    app.home = false;
+    assert!(app.background.tx.send(Notice::Settings).is_ok());
+    app.background_events(&Context::default());
+    assert!(app.home && app.modal == Some(Dialog::General));
+}
+
+#[test]
 fn home_opens_only_on_explicit_request() {
     let mut app = Desktop::new(vec![], Engines::default());
     assert!(app.background.tx.send(Notice::Open(false)).is_ok());

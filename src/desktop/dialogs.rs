@@ -9,7 +9,7 @@ impl Desktop {
             Dialog::Formats => "Output format",
             Dialog::Engines => "Local engines",
             Dialog::Options => "Conversion options",
-            Dialog::General => "General",
+            Dialog::General => "Settings",
             Dialog::Presets => "Presets",
             Dialog::Watch => "Watch folders",
             Dialog::Toolbar => "Donut toolbar",
@@ -21,7 +21,11 @@ impl Desktop {
             .stroke((1., t.line))
             .corner_radius(16.);
         let resp = Modal::new(Id::new("modal")).frame(frame).show(ctx, |ui| {
-            ui.set_width(440.);
+            ui.set_width(if dialog == Dialog::General {
+                472.
+            } else {
+                440.
+            });
             ui.style_mut()
                 .text_styles
                 .insert(TextStyle::Small, FontId::proportional(12.));
@@ -283,17 +287,7 @@ impl Desktop {
                             }
                         });
                 }
-                #[cfg(windows)]
-                Dialog::General => {
-                    let height = (ctx.content_rect().height() - 124.).max(180.);
-                    ui.spacing_mut().item_spacing.y = 7.;
-                    ScrollArea::vertical()
-                        .id_salt("general-settings")
-                        .min_scrolled_height(height)
-                        .max_height(height)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| self.preference_view(ui, dialog, t));
-                }
+                Dialog::General => self.settings_view(ui, t),
                 _ => self.preference_view(ui, dialog, t),
             }
         });

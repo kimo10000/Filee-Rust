@@ -133,7 +133,7 @@ impl Desktop {
         for (i, (name, icon, dialog)) in [
             ("Home", "home", None),
             ("Batch list", "queue", None),
-            ("General", "settings", Some(Dialog::General)),
+            ("Settings", "settings", Some(Dialog::General)),
             ("Donut toolbar", "donut", Some(Dialog::Toolbar)),
             ("Presets", "presets", Some(Dialog::Presets)),
             ("Watch folders", "folder", Some(Dialog::Watch)),
@@ -152,7 +152,11 @@ impl Desktop {
             let b = ui
                 .interact(row, ui.id().with(("nav", i)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
-            let active = i == 0;
+            let active = if self.modal.is_some() {
+                dialog == self.modal
+            } else {
+                i == 0
+            };
             if active || b.hovered() {
                 p.rect_filled(
                     row,
@@ -770,73 +774,6 @@ impl Desktop {
     pub(super) fn preference_view(&mut self, ui: &mut Ui, dialog: Dialog, t: Palette) {
         ui.spacing_mut().interact_size.y = 27.;
         match dialog {
-            Dialog::General => {
-                let gesture = self.can_gesture();
-                let switched = ui
-                    .add_enabled(
-                        gesture,
-                        Checkbox::new(
-                            &mut self.prefs.gesture,
-                            if cfg!(target_os = "macos") {
-                                "Open the donut with Option + drag"
-                            } else {
-                                "Open the donut with Ctrl + drag"
-                            },
-                        ),
-                    )
-                    .changed();
-                if switched {
-                    self.save_profile();
-                }
-                #[cfg(not(windows))]
-                if !gesture {
-                    ui.small("Global drop is unavailable here. Drop files on Home instead.");
-                }
-                #[cfg(windows)]
-                if self.tray_launch {
-                    ui.small("Closing Home returns to the tray. Choose Quit Rile to exit.");
-                } else if ui
-                    .checkbox(
-                        &mut self.prefs.tray,
-                        "Keep Rile in the system tray after closing Home",
-                    )
-                    .changed()
-                {
-                    self.save_profile();
-                }
-                #[cfg(windows)]
-                {
-                    self.windows_status(ui);
-                    ui.separator();
-                    self.startup.ui(ui);
-                }
-                ui.checkbox(&mut self.prefs.collect, "Collect dropped files in a list");
-                ui.checkbox(
-                    &mut self.prefs.remember,
-                    "Remember recent conversions on this device",
-                );
-                ui.small("Clear removes saved history. It leaves your converted files in place.");
-                ui.separator();
-                ui.label(RichText::new("Conversion defaults").font(bold(14.)));
-                ui.horizontal(|ui| {
-                    ui.label("Quality");
-                    ui.add(Slider::new(&mut self.settings.quality, 1..=100).suffix("%"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Parallel jobs");
-                    ui.add(DragValue::new(&mut self.settings.jobs).range(1..=16));
-                });
-                self.destination(ui);
-                ui.small("Quick conversions number duplicate names or skip them. Replace applies only to the batch editor.");
-                if ui.button("Conversion options").clicked() && !self.busy() {
-                    self.modal = Some(Dialog::Options);
-                }
-                #[cfg(windows)]
-                if ui.button("Quit Rile").clicked() {
-                    self.quit = true;
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                }
-            }
             Dialog::Toolbar => self.toolbar_view(ui, t),
             Dialog::Watch => self.watch_view(ui, t),
             Dialog::Presets => self.presets_view(ui, t),

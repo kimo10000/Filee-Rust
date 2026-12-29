@@ -1,6 +1,6 @@
 [package]
 name = "rile"
-version = "0.2.6"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 description = "Local file converter with a Windows system tray, desktop editor and CLI"
@@ -31,12 +31,14 @@ image = { version = "0.25.8", default-features = false, features = ["png", "jpeg
 lopdf = {version = "0.38", default-features = false}
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 quick-xml = "0.38"
+rar-rs = "0.25.0"
 resvg = {version = "0.45", default-features = false, features = ["text", "raster-images"]}
 rfd = { version = "0.15", optional = true }
 rustybuzz = "0.20"
 serde = {version = "1", features = ["derive"]}
 serde_json = {version = "1", features = ["preserve_order"]}
 serde_yaml = "0.9"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress","bzip2","deflate","ppmd"] }
 tar = {version = "0.4", default-features = false}
 tempfile = "3"
 toml = "0.9"

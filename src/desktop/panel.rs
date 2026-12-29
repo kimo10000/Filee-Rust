@@ -423,7 +423,9 @@ impl Desktop {
                 "png" | "bmp" | "tiff" | "qoi" | "ff" | "pam" | "ppm" | "pgm" => {
                     "Lossless image output"
                 }
-                "zip" | "tar" | "tar.gz" => "Combine selected files into one archive",
+                "zip" | "7z" | "rar" | "tar" | "tar.gz" => {
+                    "Combine selected files into one archive"
+                }
                 "extract" => "Extract into a new folder",
                 "docx" | "odt" if !self.engines.has("libreoffice") => {
                     "Text export with basic formatting"
@@ -586,7 +588,7 @@ impl Desktop {
                 blend(t.sub, t.accent, 0.4),
             )
         } else {
-            ("Convert files", "convert", MINT, NIGHT)
+            ("Convert files", "convert", t.accent, t.on_accent())
         };
         if !empty {
             if button(ui, "go", run, text, icon, bg, fg)

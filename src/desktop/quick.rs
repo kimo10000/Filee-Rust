@@ -240,6 +240,7 @@ pub mod popup {
     #[derive(PartialEq, Clone, Default, Debug)]
     pub struct View {
         pub dark: bool,
+        pub accent: crate::profile::Accent,
         pub options: Vec<&'static str>,
         pub hot: Option<&'static str>,
         pub caption: String,
@@ -291,6 +292,12 @@ pub mod popup {
             ("#212332", "#fafafa", "#373a50", "#bbc0dd", "#756cd0")
         } else {
             ("#ffffff", "#282637", "#ecebf3", "#65627d", "#756bcb")
+        };
+        let custom = format!("#{:06x}", v.accent.rgb(false));
+        let accent = if v.accent == crate::profile::Accent::Classic {
+            accent
+        } else {
+            &custom
         };
         let mut svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="344" height="344" viewBox="-172 -172 344 344"><g font-family="DejaVu Sans" font-weight="700" text-anchor="middle" fill="{fg}">"#

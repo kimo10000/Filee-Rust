@@ -183,7 +183,7 @@ impl Desktop {
             .with_drag_and_drop(true);
         let mut files = vec![];
         let mut choice = None;
-        let t = Palette::new(self.dark);
+        let t = Palette::new(self.dark, self.prefs.accent);
         ctx.show_viewport_immediate(ViewportId::from_hash_of("rile-drop"), view, |sub, _| {
             let (incoming, drops, delta) = sub.input(|i| {
                 (

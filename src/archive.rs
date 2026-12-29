@@ -1,5 +1,6 @@
 //! Rile never extracts directly into an existing directory. Links and
 //! special files are rejected, and we count actual bytes while copying.
+mod extended;
 use crate::{
     Settings,
     catalog::{ARCHIVES, detect},
@@ -93,6 +94,8 @@ fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
     let file = File::open(src)?;
     let kind = detect(src);
     match kind.as_str() {
+        "7z" => extended::read_7z(file, root, s)?,
+        "rar" => extended::read_rar(src, root, s)?,
         "gz" => unpack_one(
             root,
             Path::new(src.file_stem().context("Missing stem")?),
@@ -206,8 +209,12 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
     } else {
         scan(inputs, work, false, s)?
     };
+    if to == "rar" {
+        return extended::write_rar(dst, &list, s);
+    }
     let out = File::create(dst)?;
     match to {
+        "7z" => extended::write_7z(out, &list, s)?,
         "tar" => {
             tar(out, &list, s)?;
         }
@@ -220,10 +227,7 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
             let mut total = u64::MAX;
             for (p, name) in list {
                 s.active()?;
-                let filename = name
-                    .to_str()
-                    .context("ZIP needs UTF-8 paths")?
-                    .replace('\\', "/");
+                let filename = extended::name(&name)?;
                 if p.is_dir() {
                     zip.add_directory(filename, opts)?
                 } else {

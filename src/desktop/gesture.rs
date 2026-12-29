@@ -91,7 +91,7 @@ pub(super) fn reopen(show: bool) -> anyhow::Result<bool> {
         let same_version = FindWindowW(CLASS, window_title().as_ptr());
         if same_version.is_null() {
             anyhow::bail!(
-                "Another version is still running. Choose Quit Rile from its tray menu or General, then start version {} again.",
+                "Another version is still running. Choose Quit Rile from its tray menu or Settings, then start version {} again.",
                 env!("CARGO_PKG_VERSION")
             );
         }
@@ -385,6 +385,7 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, 1, w!("Open Home"));
+        AppendMenuW(menu, MF_STRING, 5, w!("Settings"));
         AppendMenuW(menu, MF_STRING, 3, w!("Quit Rile"));
         let mut p = POINT::default();
         GetCursorPos(&mut p);
@@ -488,7 +489,10 @@ impl Tray {
             .name("rile-tray".into())
             .spawn(move || {
                 let notify = |event| {
-                    let show = matches!(&event, Notice::Open(false) | Notice::AgentStopped(_));
+                    let show = matches!(
+                        &event,
+                        Notice::Open(false) | Notice::Settings | Notice::AgentStopped(_)
+                    );
                     let quit = matches!(&event, Notice::Open(true));
                     if events.send(event).is_err() {
                         return;
@@ -645,6 +649,8 @@ fn agent(
                     };
                     if action == 4 {
                         manual = true;
+                    } else if action == 5 {
+                        notify(Notice::Settings);
                     } else if action == 2 {
                         prefs.gesture = !prefs.gesture;
                         notify(Notice::Gesture(prefs.gesture));
@@ -803,6 +809,7 @@ fn agent(
                         failed = false;
                         result = View {
                             dark: prefs.dark,
+                            accent: prefs.accent,
                             hint: target.to_uppercase(),
                             ..Default::default()
                         };
@@ -872,6 +879,7 @@ fn agent(
                 let hot = popup::target(bounds.position(cursor.x, cursor.y), visible);
                 Some(View {
                     dark: prefs.dark,
+                    accent: prefs.accent,
                     options: visible.to_vec(),
                     hot,
                     caption: match hot {
@@ -1093,7 +1101,7 @@ impl Desktop {
         .on_hover_text(if ready {
             "Toggle Ctrl + drag in Explorer and on the desktop"
         } else {
-            "See Windows status in General"
+            "See Windows status in Settings"
         })
         .clicked()
         {
@@ -1101,6 +1109,7 @@ impl Desktop {
                 self.prefs.gesture = !enabled;
                 self.save_profile();
             } else {
+                self.tab = Default::default();
                 self.modal = Some(Dialog::General);
             }
         }
@@ -1117,13 +1126,14 @@ impl Desktop {
         .on_hover_text(if icon {
             "Keep Rile running in the Windows notification area"
         } else {
-            "See Windows status in General"
+            "See Windows status in Settings"
         })
         .clicked()
         {
             if icon {
                 ui.ctx().send_viewport_cmd(ViewportCommand::Visible(false));
             } else {
+                self.tab = Default::default();
                 self.modal = Some(Dialog::General);
             }
         }

@@ -19,6 +19,8 @@ pub(super) enum Notice {
     Gesture(bool),
     #[cfg(windows)]
     Open(bool),
+    #[cfg(windows)]
+    Settings,
 }
 pub(super) struct Background {
     pub tx: Sender<Notice>,
@@ -103,6 +105,10 @@ impl Desktop {
             };
             match event {
                 Notice::Open(quit) => return Ok(!quit),
+                Notice::Settings => {
+                    self.modal = Some(Dialog::General);
+                    return Ok(true);
+                }
                 Notice::AgentStopped(error) => anyhow::bail!("Windows tray unavailable. {error}"),
                 Notice::Tray(ref health) => {
                     if health.icon {
@@ -125,7 +131,10 @@ impl Desktop {
     }
     pub(super) fn save_profile(&mut self) {
         self.prefs.dark = self.dark;
-        self.prefs.defaults = profile::reusable(&self.configured());
+        // A folder chosen for a single batch must not redirect future quick drops.
+        let mut defaults = profile::reusable(&self.configured());
+        defaults.output = self.prefs.defaults.output.take();
+        self.prefs.defaults = defaults;
         #[cfg(windows)]
         if let Some(tray) = &self.tray {
             let _ = tray.send.send((self.prefs.clone(), self.engines.clone()));
@@ -144,6 +153,9 @@ impl Desktop {
         self.max_width = s.width.unwrap_or(0);
         self.max_height = s.height.unwrap_or(0);
         self.settings = s;
+        if self.settings.output.is_none() {
+            self.settings.output.clone_from(&self.prefs.defaults.output);
+        }
         self.results.clear();
         self.page_text.clear();
         self.split = 0;
@@ -256,6 +268,13 @@ impl Desktop {
             Notice::Gesture(enabled) => {
                 self.prefs.gesture = enabled;
                 changed = true;
+            }
+            #[cfg(windows)]
+            Notice::Settings => {
+                if let Some(ctx) = _view {
+                    self.show_home(ctx);
+                }
+                self.modal = Some(Dialog::General);
             }
             #[cfg(windows)]
             Notice::Open(quit) => {

@@ -6,6 +6,7 @@ mod floating;
 mod gesture;
 mod home;
 mod panel;
+mod preferences;
 mod quick;
 #[cfg(windows)]
 mod startup;
@@ -57,6 +58,7 @@ struct Desktop {
     dark: bool,
     page: usize,
     modal: Option<Dialog>,
+    tab: preferences::Tab,
     status: String,
     error: bool,
     page_text: String,
@@ -245,6 +247,7 @@ impl Desktop {
             dark: false,
             page: 0,
             modal: None,
+            tab: preferences::Tab::default(),
             status: String::new(),
             error: false,
             page_text: String::new(),
@@ -291,6 +294,9 @@ impl Desktop {
         quick::choices(&files, &self.engines, &self.prefs)
     }
     fn reset_view(&mut self) {
+        if self.queue.is_empty() {
+            self.settings.output.clone_from(&self.prefs.defaults.output);
+        }
         self.crop = None;
         self.settings.crop = None;
         self.results.clear();
@@ -418,6 +424,7 @@ impl Desktop {
                 };
                 if (self.quick_job || self.prefs.collect) && !self.error {
                     self.queue.clear();
+                    self.settings.output.clone_from(&self.prefs.defaults.output);
                     self.settings.crop = None;
                     self.home = true;
                 }
@@ -602,8 +609,8 @@ impl Desktop {
                     "Add files"
                 },
                 "plus",
-                MINT,
-                NIGHT,
+                t.accent,
+                t.on_accent(),
             )
             .clicked()
         {
@@ -671,7 +678,7 @@ impl Desktop {
         {
             self.startup.refresh();
         }
-        let t = Palette::new(self.dark);
+        let t = Palette::new(self.dark, self.prefs.accent);
         if ctx.style().visuals.dark_mode != t.dark {
             ctx.set_visuals(if t.dark {
                 Visuals::dark()

@@ -1,28 +1,35 @@
-Rile 0.2.6 for the Windows system tray
-Windows 10 and 11, x64
+Rile 0.3.0 for Windows 10 and 11 (x64)
 
-Rile can now start in the tray when you sign in to Windows.
-This option is off by default and applies only to your account.
+Create, extract and repack 7z and RAR archives directly in Rile.
+These formats work offline without WinRAR or 7-Zip.
 
-1. Quit the previous version from its tray menu.
-2. Extract the ZIP to a permanent folder, then open rile-desktop.exe.
+1. Quit any older version from the tray menu.
+2. Extract the entire ZIP to a permanent folder. Run rile-desktop.exe
+   as a regular user. The portable build is unsigned.
 3. Look beside the clock or under the hidden icons arrow. Rile starts
-   in the system tray with no Home window, taskbar button or console.
+   in the tray without opening Home, a console or a taskbar window.
 
-To start at sign-in, right-click the tray icon and choose Open Home.
-Go to General and check Start with Windows. Uncheck it to remove the
-startup entry. After moving Rile to another folder, choose Use this copy
-in General to update the startup path.
+Right-click the tray icon and choose Settings.
 
-Hold Ctrl and drag a file in Explorer or on the desktop. Release on a
-format to convert it. With the default settings, the output appears
-beside the original. Release in the center or press Esc to cancel and
-stay in the tray without opening Home.
+- General lets you turn on Start with Windows for your account.
+  It is off by default. If you move or upgrade Rile, select Use this
+  copy to update an existing startup entry.
+- Appearance offers light and dark themes and six accent colors.
+- Saving lets you keep results beside the original or select a folder
+  for quick drops and new batches. Save to in the editor changes only
+  the current batch. Presets can specify their own destination.
 
-Left-click the tray icon to open the drop wheel for 20 seconds without
-Ctrl. Right-click to enable or pause Ctrl + drag, open Home for settings
-or quit. To edit a batch, choose Open Home from the tray menu.
-Closing Home returns to the tray.
+Hold Ctrl while dragging local files or folders in Explorer. Release
+over a format to convert, or use Tab to switch pages. Drop a single
+archive on Extract to unpack it or on another archive format to repack.
+Release in the center or press Esc to cancel and stay in the tray.
 
-This portable build is unsigned. Run it with ordinary user permissions.
-You can quit Rile from its tray menu at any time.
+Left-click the tray icon to show the wheel for 20 seconds without Ctrl.
+Right-click to open Home, pause Ctrl + drag or quit Rile. Closing Home
+returns to the tray.
+
+Use single-volume archives without passwords. Extraction is limited
+to 4 GiB and 50,000 entries. A RAR containing a zero-byte file uses
+uncompressed RAR4 for compatibility. Other RAR outputs use RAR5.
+Optional media, office and OCR conversions still need their local
+engines. Open Home and select Engines to check availability.

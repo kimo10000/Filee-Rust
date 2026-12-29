@@ -62,10 +62,10 @@ const VIDEO_READ: &[&str] = &[
     "dv", "h264", "hevc", "m1v", "m2v", "mjpeg", "wtv", "vcd", "vro", "m2t", "mpe", "amv",
     "yuv4mpeg",
 ];
-pub const PACK: &[&str] = &["zip", "tar", "tar.gz"];
+pub const PACK: &[&str] = &["zip", "7z", "rar", "tar", "tar.gz"];
 pub const ARCHIVES: &[&str] = &[
-    "zip", "tar", "tar.gz", "gz", "jar", "cbz", "nupkg", "apk", "aab", "xpi", "vsix", "appx",
-    "msix", "war", "ear", "kmz",
+    "zip", "7z", "rar", "tar", "tar.gz", "gz", "jar", "cbz", "nupkg", "apk", "aab", "xpi", "vsix",
+    "appx", "msix", "war", "ear", "kmz",
 ];
 const SUB: &[&str] = &["srt", "vtt", "ass", "ssa", "smi", "sub", "lrc"];
 const ALIASES: &[(&str, &str)] = &[
@@ -127,7 +127,7 @@ pub const TARGETS: &[&str] = &[
     "yaml", "toml", "rst", "tex", "org", "ipynb", "opml", "textile", "fb2", "adoc", "azw3", "mobi",
     "mp4", "mp3", "wav", "flac", "webm", "mkv", "mov", "m4a", "aac", "ogg", "opus", "aiff", "avi",
     "m4v", "flv", "wmv", "mpg", "ogv", "3gp", "ts", "ac3", "eac3", "wv", "tta", "w64", "m4r",
-    "wma", "srt", "vtt", "ass", "lrc", "extract", "zip", "tar", "tar.gz", "gz",
+    "wma", "srt", "vtt", "ass", "lrc", "extract", "zip", "7z", "rar", "tar", "tar.gz", "gz",
 ];
 pub fn norm(s: &str) -> String {
     let key = s.trim().trim_start_matches('.').to_ascii_lowercase();

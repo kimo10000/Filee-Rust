@@ -4,6 +4,9 @@ permissions:
   contents: read
 jobs:
   build:
+    env:
+      # The portable GUI must not depend on a separate Visual C++ redistributable.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +21,22 @@ jobs:
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked --release
       - run: cargo +stable check --locked --no-default-features
+      - name: Collect Windows tray test runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $messages = cargo +stable test --locked --test windows_tray --no-run --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $test = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'windows_tray' -and $_.executable }
+          if (@($test).Count -ne 1) { throw "Missing Windows tray test executable" }
+          Copy-Item -LiteralPath $test.executable -Destination tray-test.exe
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: Rile-tray-test
+          path: tray-test.exe
+          if-no-files-found: error
       - name: Prepare portable application
         shell: pwsh
         run: |
@@ -37,15 +56,15 @@ jobs:
           if-no-files-found: error
           path: portable/
 
-  publish-windows-tray:
+  package-windows-tray:
     needs: build
     if: >-
       github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.2.6 for the Windows tray')
+      startsWith(github.event.head_commit.message, 'Release Rile v0.3.0 for the Windows tray')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@v4
@@ -59,21 +78,75 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fx 'version = "0.2.6"' Cargo.toml
-          name=Rile-0.2.6-Windows-x64-Tray
+          grep -Fx 'version = "0.3.0"' Cargo.toml
+          name=Rile-0.3.0-Windows-x64-Tray
           mkdir "$name"
           cp portable/rile-desktop.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
           cp assets/DejaVu-LICENSE.txt "$name/"
           file "$name/rile-desktop.exe" | grep -E 'PE32.*GUI.*x86-64'
+          if objdump -p "$name/rile-desktop.exe" | grep -Ei 'DLL Name: (VCRUNTIME|MSVCP[0-9]|libgcc|libwinpthread)'; then
+            echo "Unexpected external runtime dependency"
+            exit 1
+          fi
           zip -q -9 -r "$name.zip" "$name"
           unzip -t "$name.zip"
           sha256sum "$name.zip" > "$name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rile-Windows-ZIP
+          if-no-files-found: error
+          path: |
+            Rile-0.3.0-Windows-x64-Tray.zip
+            Rile-0.3.0-Windows-x64-Tray.zip.sha256
+
+  verify-download:
+    needs: package-windows-tray
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-Windows-ZIP
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-tray-test
+      - name: Test the exact ZIP with a clean Rile profile
+        shell: pwsh
+        run: |
+          $name = "Rile-0.3.0-Windows-x64-Tray"
+          $expected = ((Get-Content "$name.zip.sha256" -Raw) -split '\s+')[0]
+          if ((Get-FileHash "$name.zip" -Algorithm SHA256).Hash -ne $expected) {
+            throw "ZIP hash mismatch"
+          }
+          $dest = Join-Path $env:RUNNER_TEMP "Rile portable تحويل"
+          Expand-Archive -LiteralPath "$name.zip" -DestinationPath $dest
+          $env:RILE_PACKAGED_EXE = (Resolve-Path "$dest/$name/rile-desktop.exe").Path
+          & ./tray-test.exe --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  publish-windows-tray:
+    needs: verify-download
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-Windows-ZIP
       - name: Publish the Windows tray release at this commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.6 Rile-0.2.6-Windows-x64-Tray.zip{,.sha256} \
+          sha256sum --check Rile-0.3.0-Windows-x64-Tray.zip.sha256
+          gh release create v0.3.0 Rile-0.3.0-Windows-x64-Tray.zip{,.sha256} \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.2.6 for the Windows tray" \
+            --title "Rile v0.3.0 for the Windows tray" \
             --notes-file packaging/START-HERE.txt
