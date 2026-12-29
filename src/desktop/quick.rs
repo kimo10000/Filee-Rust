@@ -12,12 +12,30 @@ fn group(kinds: &[String]) -> &'static str {
         "mixed"
     }
 }
-pub(super) fn action(files:&[PathBuf], t:&str) -> &'static str {
-    if files.len()>1 && catalog::PACK.contains(&t) {return "Compress";}
-    if catalog::frame_target(t) && files.iter().any(|p|catalog::category(&detect(p))=="video"){return "Extract frames";}
-    let Some(first) = files.first() else{return "Convert"};
-    let label=catalog::action(&detect(first),t);
-    if files.iter().skip(1).all(|p|catalog::action(&detect(p),t)==label){label}else{"Convert"}
+pub(super) fn action(files: &[PathBuf], t: &str) -> &'static str {
+    if files.len() > 1 && catalog::PACK.contains(&t) {
+        return "Compress";
+    }
+    if catalog::frame_target(t)
+        && files
+            .iter()
+            .any(|p| catalog::category(&detect(p)) == "video")
+    {
+        return "Extract frames";
+    }
+    let Some(first) = files.first() else {
+        return "Convert";
+    };
+    let label = catalog::action(&detect(first), t);
+    if files
+        .iter()
+        .skip(1)
+        .all(|p| catalog::action(&detect(p), t) == label)
+    {
+        label
+    } else {
+        "Convert"
+    }
 }
 pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> Vec<&'static str> {
     if files.is_empty() {
@@ -33,17 +51,17 @@ pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> 
         options.push(*k);
     }
     let group = group(&kinds);
-    if kinds.iter().any(|k|catalog::category(k)=="video") {
-        video::filter_streams(files,engines,&mut options);
+    if kinds.iter().any(|k| catalog::category(k) == "video") {
+        video::filter_streams(files, engines, &mut options);
     }
     if group == "image" {
         let first = if kinds == ["jpg"] {
             [
-                "png", "webp", "pdf", "jpg", "ico", "bmp", "tiff", "avif", "gif",
+                "png", "webp", "pdf", "jpg", "txt", "ico", "bmp", "tiff", "avif", "gif",
             ]
         } else {
             [
-                "jpg", "webp", "pdf", "png", "ico", "bmp", "tiff", "avif", "gif",
+                "jpg", "webp", "pdf", "png", "txt", "ico", "bmp", "tiff", "avif", "gif",
             ]
         };
         options.sort_by_key(|t| first.iter().position(|v| v == t).unwrap_or(100));
@@ -209,8 +227,10 @@ pub(super) fn worker(files: Vec<PathBuf>, s: Settings, engines: Engines) -> Rece
             let engines = engines::ask(&paths, &s, &engines, |request| {
                 let _ = tx.send(Update::Need(request));
             })?;
-            let mut s = video::configure_job(&paths,&s,&engines,|req|{ let _=tx.send(Update::Frames(req)); })?;
-            s.track_outputs=true;
+            let mut s = video::configure_job(&paths, &s, &engines, |req| {
+                let _ = tx.send(Update::Frames(req));
+            })?;
+            s.track_outputs = true;
             batch::run(&paths, &s, &engines, |_, out| {
                 let _ = tx.send(Update::Item(out.clone()));
             })?;

@@ -26,7 +26,9 @@ impl Desktop {
             .stroke((1., t.line))
             .corner_radius(16.);
         let resp = Modal::new(Id::new("modal")).frame(frame).show(ctx, |ui| {
-            ui.set_width(if matches!(dialog, Dialog::History|Dialog::Frames) { 582. } else if dialog == Dialog::Engines {
+            ui.set_width(if matches!(dialog, Dialog::History | Dialog::Frames) {
+                582.
+            } else if dialog == Dialog::Engines {
                 530.
             } else if dialog == Dialog::General {
                 472.
@@ -47,7 +49,14 @@ impl Desktop {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(name).font(bold(19.)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(if dialog==Dialog::Frames {"  Cancel  "}else{"  Close  "}).clicked() {
+                    if ui
+                        .button(if dialog == Dialog::Frames {
+                            "  Cancel  "
+                        } else {
+                            "  Close  "
+                        })
+                        .clicked()
+                    {
                         close = true
                     }
                 });
@@ -85,7 +94,11 @@ impl Desktop {
                                         )
                                         .fill(blend(t.panel, color, 0.11))
                                         .corner_radius(8.);
-                                        if ui.add_sized([93., 38.], b).on_hover_text(quick::action(&self.queue,target)).clicked() {
+                                        if ui
+                                            .add_sized([93., 38.], b)
+                                            .on_hover_text(quick::action(&self.queue, target))
+                                            .clicked()
+                                        {
                                             self.select(target);
                                             self.focus_selected(choices);
                                             close = true
@@ -95,9 +108,9 @@ impl Desktop {
                             }
                         });
                 }
-                Dialog::History=>self.history_panel(ui,t),
-                Dialog::Delete=>self.delete_panel(ui,t),
-                Dialog::Frames=>self.frame_panel(ui,t),
+                Dialog::History => self.history_panel(ui, t),
+                Dialog::Delete => self.delete_panel(ui, t),
+                Dialog::Frames => self.frame_panel(ui, t),
                 Dialog::Engines => self.engine_panel(ui, t),
                 Dialog::Required => self.required_panel(ui, t),
                 #[cfg(windows)]
@@ -226,8 +239,14 @@ impl Desktop {
             }
         });
         if (close || resp.should_close()) && self.modal == Some(dialog) {
-            if dialog==Dialog::Frames {self.cancel_frames(); return;}
-            if dialog==Dialog::Delete {self.dismiss_delete(); return;}
+            if dialog == Dialog::Frames {
+                self.cancel_frames();
+                return;
+            }
+            if dialog == Dialog::Delete {
+                self.dismiss_delete();
+                return;
+            }
             if dialog == Dialog::Required && self.modal == Some(Dialog::Required) {
                 self.cancel_request();
             }

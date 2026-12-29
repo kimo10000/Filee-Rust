@@ -538,7 +538,8 @@ impl Tray {
                         Notice::Open(false)
                             | Notice::Settings
                             | Notice::ShowUpdate
-                            | Notice::Need(_) | Notice::Frames(_)
+                            | Notice::Need(_)
+                            | Notice::Frames(_)
                             | Notice::AgentStopped(_)
                     );
                     let quit = matches!(&event, Notice::Open(true));
@@ -942,7 +943,7 @@ fn agent(
                 loop {
                     match r.try_recv() {
                         Ok(Update::Frames(req)) => {
-                            waiting=true;
+                            waiting = true;
                             notify(Notice::Frames(req));
                         }
                         Ok(Update::Need(req)) => {
@@ -991,8 +992,8 @@ fn agent(
                         None if choices.is_empty() => "Drag files here".into(),
                         None => "Cancel".into(),
                     },
-                    hint: if let Some(target)=hot {
-                        quick::action(&incoming,target).to_owned()
+                    hint: if let Some(target) = hot {
+                        quick::action(&incoming, target).to_owned()
                     } else if !choices.is_empty() {
                         "Release or press Esc".into()
                     } else if choices.len() > 8 {

@@ -1,12 +1,11 @@
 mod art;
-mod video;
-mod history;
 mod dialogs;
 mod engines;
 #[cfg(not(windows))]
 mod floating;
 #[cfg(windows)]
 mod gesture;
+mod history;
 mod home;
 mod panel;
 mod preferences;
@@ -16,6 +15,7 @@ mod startup;
 mod state;
 #[cfg(windows)]
 mod updates;
+mod video;
 use crate::profile::{self, Profile};
 use state::{Background, Notice};
 
@@ -82,7 +82,7 @@ struct Desktop {
     background: Background,
     downloads: engines::Downloads,
     frames: std::collections::VecDeque<Box<video::Picker>>,
-    files:history::Manager,
+    files: history::Manager,
     #[cfg(windows)]
     updates: updates::Updates,
     home: bool,
@@ -289,8 +289,8 @@ impl Desktop {
             prefs: Profile::default(),
             background: Background::default(),
             downloads: engines::Downloads::default(),
-            frames:Default::default(),
-            files:Default::default(),
+            frames: Default::default(),
+            files: Default::default(),
             #[cfg(windows)]
             updates: Default::default(),
             home: inputs.is_empty(),
@@ -622,8 +622,10 @@ impl Desktop {
             "Release to add".into()
         } else if self.busy() {
             "Converting…".into()
-        } else if let Some(target)=hover && !self.queue.is_empty(){
-            quick::action(&self.queue,target).to_owned()
+        } else if let Some(target) = hover
+            && !self.queue.is_empty()
+        {
+            quick::action(&self.queue, target).to_owned()
         } else {
             match self.queue.len() {
                 0 => "Drop files here".into(),
@@ -718,7 +720,9 @@ impl Desktop {
         self.poll_downloads();
         self.poll(ctx);
         self.poll_files(ctx);
-        if !matches!(self.modal,Some(Dialog::Frames|Dialog::Delete)) {self.advance_requests();}
+        if !matches!(self.modal, Some(Dialog::Frames | Dialog::Delete)) {
+            self.advance_requests();
+        }
         self.poll_frames(ctx);
         #[cfg(windows)]
         self.poll_updates(ctx);
@@ -764,7 +768,10 @@ impl Desktop {
         }
         let titles = self.choices(incoming);
         let available = self.choices(&[]);
-        if !self.queue.is_empty() && !self.busy() && !available.contains(&self.settings.target.as_str()) {
+        if !self.queue.is_empty()
+            && !self.busy()
+            && !available.contains(&self.settings.target.as_str())
+        {
             self.select(available.first().copied().unwrap_or("zip"));
         }
         let mut hot = None;
@@ -828,5 +835,5 @@ impl Desktop {
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(windows,test))]
+#[cfg(all(windows, test))]
 mod capture;

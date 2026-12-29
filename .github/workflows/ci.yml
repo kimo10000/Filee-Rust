@@ -24,7 +24,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo +stable fmt --all
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - if: always()
         run: cargo +stable test --locked
@@ -48,3 +49,12 @@ jobs:
         with:
           name: screenshots
           path: captures/
+      - name: Verify every media format and frame timing against the isolated Windows CLI
+        if: always() && runner.os == 'Windows'
+        run: |
+          Copy-Item target/debug/rile.exe isolated/rile.exe
+          if (!(Test-Path isolated/engines/ffmpeg/bin/ffmpeg.exe)) {
+            & ./isolated/rile.exe install-engine ffmpeg
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python packaging/media.py isolated

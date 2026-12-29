@@ -84,9 +84,10 @@ impl Render {
     }
     fn click(&mut self,app:&mut Desktop,needle:&str){
         let out=self.frame(app,vec![]);
-        let pos=out.shapes.iter().find_map(|item|{
+        let mut pos=out.shapes.iter().rev().find_map(|item|{
             if let Shape::Text(t)=&item.shape && t.galley.text().trim().starts_with(needle){return Some(t.pos+t.galley.size()*0.5)}None
         }).unwrap_or_else(||panic!("Missing {needle}"));
+        if needle=="Timestamp" {pos.x+=285.;}
         self.frame(app,vec![Event::PointerMoved(pos)]);
         for pressed in [true,false]{
             self.frame(app,vec![Event::PointerMoved(pos),Event::PointerButton{pos,button:PointerButton::Primary,pressed,modifiers:Default::default()}]);
@@ -121,6 +122,8 @@ fn capture_windows()->anyhow::Result<()>{
     r.render(&mut app,"on-demand",true);
     r.click(&mut app,"Download & convert");
     r.wait(&mut app,|a|a.modal==Some(Dialog::Frames));
+    for _ in 0..18 {r.frame(&mut app,vec![]);thread::sleep(Duration::from_millis(60));}
+    r.click(&mut app,"Timestamp");
     for _ in 0..18 {r.frame(&mut app,vec![]);thread::sleep(Duration::from_millis(60));}
     r.render(&mut app,"single",true);
     r.click(&mut app,"Every N seconds");

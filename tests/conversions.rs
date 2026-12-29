@@ -462,3 +462,49 @@ fn profiles_are_reusable_and_do_not_restore_destructive_options() {
     profile.save(&path).unwrap();
     assert!(Profile::load(&path).unwrap().history.is_empty());
 }
+
+#[test]
+fn video_requires_a_selection_and_cannot_create_a_silent_still() {
+    let temp=tempdir().unwrap();
+    let source=temp.path().join("scene.mp4");
+    std::fs::write(&source,b"input").unwrap();
+    let engines=catalog::Engines([("ffmpeg",temp.path().join("must-not-run"))].into());
+    let result=rile::batch::run(std::slice::from_ref(&source),&config("png"),&engines,|_,_|{}).unwrap();
+    assert!(result[0].error.as_ref().unwrap().contains("--frame-at"));
+    assert_eq!(std::fs::read(source).unwrap(),b"input");
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(),1);
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelled_extraction_reaps_the_encoder_and_cleans_up() {
+    use std::{os::unix::fs::PermissionsExt,time::{Duration,Instant}};
+    let temp=tempdir().unwrap();
+    let source=temp.path().join("scene.mp4");
+    std::fs::write(&source,b"input").unwrap();
+    let dest=temp.path().join("converted");
+    let program=temp.path().join("encoder");
+    std::fs::write(&program,"#!/bin/sh\nprintf image > frame_000001.png\nexec sleep 8\n").unwrap();
+    std::fs::set_permissions(&program,std::fs::Permissions::from_mode(0o755)).unwrap();
+    let engines=catalog::Engines([("ffmpeg",program)].into());
+    let options=Settings{
+        frames:Some(rile::frames::Options{mode:rile::frames::Mode::All,..Default::default()}),
+        output:Some(dest.clone()),
+        ..config("png")
+    };
+    let flag=options.cancel.clone();
+    let folder=dest.clone();
+    let cancel=std::thread::spawn(move||{
+        let start=Instant::now();
+        while !walkdir::WalkDir::new(&folder).into_iter().flatten().any(|entry|entry.file_name()=="frame_000001.png"){
+            assert!(start.elapsed()<Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        flag.store(true,std::sync::atomic::Ordering::Relaxed);
+    });
+    let result=rile::batch::run(std::slice::from_ref(&source),&options,&engines,|_,_|{}).unwrap();
+    cancel.join().unwrap();
+    assert_eq!(result[0].state,"cancelled");
+    assert_eq!(std::fs::read_dir(dest).unwrap().count(),0);
+    assert_eq!(std::fs::read(source).unwrap(),b"input");
+}

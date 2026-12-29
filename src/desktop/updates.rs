@@ -359,7 +359,12 @@ impl Drop for Updates {
 
 impl Desktop {
     fn update_idle(&self) -> bool {
-        !self.busy() && !self.downloading() && self.frames.is_empty() && !self.files.busy() && self.queue.is_empty() && self.picker.is_none()
+        !self.busy()
+            && !self.downloading()
+            && self.frames.is_empty()
+            && !self.files.busy()
+            && self.queue.is_empty()
+            && self.picker.is_none()
     }
 
     pub(super) fn poll_updates(&mut self, ctx: &Context) {
