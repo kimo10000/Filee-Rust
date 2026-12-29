@@ -63,6 +63,13 @@ enum Action {
     Presets,
     /// Show bundled and local programs and their paths
     Engines,
+    /// Download an optional engine, or install its verified release pack offline
+    #[cfg(all(windows, feature = "desktop"))]
+    InstallEngine {
+        id: String,
+        #[arg(long)]
+        from: Option<PathBuf>,
+    },
     /// Print the installed version
     Version,
 }
@@ -311,6 +318,21 @@ fn execute(cli: Cli) -> Result<u8> {
         }
         Action::Version => println!("Rile {}", env!("CARGO_PKG_VERSION")),
         Action::Formats { format } => list_formats(format, &engines, machine)?,
+        #[cfg(all(windows, feature = "desktop"))]
+        Action::InstallEngine { id, from } => {
+            if !engines.has(&id) {
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = cancel.clone();
+                ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))?;
+                rile::packs::install(&id, from.as_deref(), cancel, |_| {})?;
+            }
+            ensure!(Engines::discover().has(&id), "Engine is unavailable");
+            if machine {
+                println!("{}", json!({"installed":id}));
+            } else if !quiet {
+                println!("{id} is ready offline");
+            }
+        }
         Action::Engines => {
             let list = catalog::ENGINES
                 .iter()

@@ -88,7 +88,7 @@ fn unpack_one(
     }
     Ok(())
 }
-fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
+pub(crate) fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
     fs::create_dir(root)?;
     let mut left = LIMIT;
     let file = File::open(src)?;

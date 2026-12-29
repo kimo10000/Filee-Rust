@@ -8,11 +8,15 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::atomic::Ordering,
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant, SystemTime},
 };
 use walkdir::WalkDir;
+
+// A running watch should gain a newly installed converter without
+// resetting its list of settled files or interrupting conversions.
+pub(crate) static ENGINE_REVISION: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Watch {
     pub folder: PathBuf,
@@ -91,7 +95,15 @@ pub fn run(
     }
     let mut known: HashMap<PathBuf, (Stamp, Option<Instant>)> = HashMap::new();
     let mut initial = true;
+    let mut revision = ENGINE_REVISION.load(Ordering::Relaxed);
+    let mut active = engines.clone();
     while !s.cancel.load(Ordering::Relaxed) {
+        let next = ENGINE_REVISION.load(Ordering::Relaxed);
+        if revision != next {
+            active = Engines::discover();
+            revision = next;
+        }
+        let engines = &active;
         let mut current = HashMap::new();
         for entry in WalkDir::new(&root)
             .max_depth(if w.recursive { usize::MAX } else { 1 })

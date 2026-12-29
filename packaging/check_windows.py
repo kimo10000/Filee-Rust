@@ -1,4 +1,4 @@
-"""Exercise the extracted Rile ZIP with a new profile and no tools on PATH."""
+"""Exercise the installed Rile application with a new profile and no tools on PATH."""
 
 from pathlib import Path
 import json
@@ -47,6 +47,19 @@ def check(root, work):
     raw = run(tools["pdftotext"], "-enc", "UTF-8", pdf, "-")
     if b"Portable" not in raw or "Portable" not in text.read_text(encoding="utf-8"):
         raise RuntimeError("PDF text was not preserved")
+    # Exercise the document, spreadsheet and presentation filters after
+    # removing editor-only resources from the headless office package.
+    odt = convert(docx, "odt", "office")
+    with zipfile.ZipFile(odt) as document:
+        if b"Portable" not in document.read("content.xml"):
+            raise RuntimeError("Office document text changed")
+    table = work / "Inventory.csv"
+    table.write_text("Product,Count\nPencil,17\n", encoding="utf-8")
+    xlsx = convert(table, "xlsx", "sheets")
+    ods = convert(xlsx, "ods", "sheets")
+    restored = convert(ods, "csv", "round-trip")
+    if "Pencil" not in restored.read_text(encoding="utf-8"):
+        raise RuntimeError("Spreadsheet data was not preserved")
     png = convert(convert(sample, "pdf", "native"), "png", "raster")
     # Check the installation directory, the source and the output for
     # accidental use of a legacy Windows code page by the OCR engine.
@@ -65,10 +78,14 @@ def check(root, work):
     slides = convert(md, "pptx", "slides")
     with zipfile.ZipFile(slides) as deck:
         deck.getinfo("ppt/presentation.xml")
+    if not convert(slides, "pdf", "slides").read_bytes().startswith(b"%PDF"):
+        raise RuntimeError("Invalid presentation PDF")
     book = convert(sample, "epub", "books")
     for fmt in ("mobi", "azw3"):
         if b"BOOKMOBI" not in convert(book, fmt, "books").read_bytes()[:100]:
             raise RuntimeError(f"Invalid {fmt} e-book")
+    with zipfile.ZipFile(convert(book.with_suffix(".mobi"), "epub", "round-trip")) as epub:
+        epub.getinfo("META-INF/container.xml")
     clip = work / "silent.mp4"
     run(tools["ffmpeg"], "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
         "color=c=blue:s=160x120:r=25", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",

@@ -1,5 +1,6 @@
 mod art;
 mod dialogs;
+mod engines;
 #[cfg(not(windows))]
 mod floating;
 #[cfg(windows)]
@@ -68,6 +69,7 @@ struct Desktop {
     search: String,
     prefs: Profile,
     background: Background,
+    downloads: engines::Downloads,
     home: bool,
     picker: Option<Pos2>,
     quick_job: bool,
@@ -143,17 +145,28 @@ fn icon() -> IconData {
     }
 }
 pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
-    run(inputs, e, false)
+    run(inputs, e, false, false)
 }
 
 /// The standalone Windows app starts in the notification area. Explicit
-/// inputs still go straight to the batch window.
+/// inputs go to the batch window. The installed shortcut opens Home.
 #[cfg(windows)]
 pub fn launch(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
-    run(inputs, e, true)
+    if inputs.len() == 1 && inputs[0] == Path::new("--home") {
+        return open(Vec::new(), e);
+    }
+    if inputs.len() == 1 && inputs[0] == Path::new("--engines") {
+        return run(Vec::new(), e, false, true);
+    }
+    run(inputs, e, true, false)
 }
 
-fn run(inputs: Vec<PathBuf>, e: Engines, _standalone: bool) -> anyhow::Result<()> {
+fn run(
+    inputs: Vec<PathBuf>,
+    e: Engines,
+    _standalone: bool,
+    choose_engines: bool,
+) -> anyhow::Result<()> {
     #[cfg(windows)]
     let tray_only = _standalone && inputs.is_empty();
     #[cfg(windows)]
@@ -169,6 +182,9 @@ fn run(inputs: Vec<PathBuf>, e: Engines, _standalone: bool) -> anyhow::Result<()
         app.startup.standalone = _standalone;
     }
     app.restore();
+    if choose_engines {
+        app.modal = Some(Dialog::Engines);
+    }
     #[cfg(windows)]
     if tray_only {
         app.tray_launch = true;
@@ -257,6 +273,7 @@ impl Desktop {
             search: String::new(),
             prefs: Profile::default(),
             background: Background::default(),
+            downloads: engines::Downloads::default(),
             home: inputs.is_empty(),
             picker: None,
             quick_job: false,
@@ -671,6 +688,7 @@ impl Desktop {
         hover
     }
     fn draw(&mut self, ctx: &Context) {
+        self.poll_downloads();
         self.poll(ctx);
         #[cfg(windows)]
         if self.modal != Some(Dialog::General)

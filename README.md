@@ -1,8 +1,8 @@
 # Rile
 
-Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Click the tray icon to open Home. The Windows release includes every conversion engine and works offline after extraction.
+Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Click the tray icon to open Home. Install Rile once, then choose the conversion tools you need from **Engines**.
 
-**[Download for Windows x64](../../releases/download/v0.4.0/Rile-0.4.0-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+**[Download Rile Setup for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-Windows-x64-Setup.exe)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
 
 <a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
@@ -11,7 +11,7 @@ Rile converts files locally from the Windows system tray, the batch editor, or t
   </picture>
 </a>
 
-Rile is written in Rust and runs without .NET. It has no upload service, telemetry or automatic engine downloads.
+Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Rile has no upload service, telemetry or automatic engine downloads.
 
 ## Screenshots
 
@@ -40,14 +40,17 @@ Rile is written in Rust and runs without .NET. It has no upload service, telemet
 
 ## Start Rile
 
-**Windows 10 or 11, x64** — Download the Windows tray ZIP from [Releases](../../releases). Quit the previous version from its tray menu. Extract **the entire ZIP** to a permanent folder with a short path. Keep the **engines** folder beside the executables and run **rile-desktop.exe** as a regular user. The portable build is unsigned.
+**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.1-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
 
-- Rile starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Opening the executable again leaves the running instance in the tray.
+- On the last page, open Rile to choose [optional conversion tools](#optional-conversion-tools). Click **Download** next to a tool or **Download all**. Closing the panel skips all downloads. Built-in conversions work immediately.
+
+- Launch **Rile** from the **Start menu** to open Home. Its tray icon appears beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Running `rile-desktop.exe` directly without arguments starts quietly in the tray. The shortcut uses `--home` to open or restore the app.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. For a drag without Ctrl, right-click the icon and choose **Show drop wheel**. The drop prompt waits for 20 seconds.
 - Once the file reaches Rile, release in the center, between formats or outside the wheel to cancel. The canceled drag cannot drop through to Explorer and create a copy. **Esc** also cancels. Ordinary Ctrl clicks and keyboard shortcuts still work. Turn off **Ctrl + drag** in the tray menu for native Explorer copy drags everywhere.
 - Right-click the icon for **Ctrl + drag**, **Open Home**, **Settings**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
 - Settings, watch folders and history work in the background. **Settings → General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
-- Use **rile.exe** for the command line. The Windows ZIP includes both executables. **Engine-Sources.zip** contains source material for developers and is unnecessary for running the app.
+- The default installation folder is `%LOCALAPPDATA%\Programs\Rile`. Run **rile.exe** there for the command line. The separate Sources archive on GitHub is for developers.
+- Run Setup again to repair missing files. To uninstall, quit the tray app and remove Rile from **Windows Settings → Apps**. Preferences and history stay in your user profile.
 
 ### Personalize Rile
 
@@ -59,7 +62,7 @@ Right-click the tray icon and choose **Settings**, or open **Settings** in the H
 | Appearance | Choose a light or dark theme and one of six accent colors. The preview and Ctrl wheel reflect the selected color. |
 | Saving | Choose **Next to the original file** or **In a selected folder**. This applies to quick drops and new batches. A preset can specify a different destination. **Save to** in the editor changes only the current batch. Watch folders keep their own output location. |
 
-Keep the extracted folder in a permanent location. If you move or upgrade Rile after enabling startup, open the new copy and select **Settings → General → Use this copy**. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
+The installer leaves existing portable folders alone. If you enabled startup in your portable copy, open the new copy and select **Settings → General → Use this copy**. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
 
 <details>
   <summary>View the three Settings tabs</summary>
@@ -146,21 +149,25 @@ The watcher waits for new or changed files to settle and mirrors subfolders into
 | JSON, JSON Lines, YAML and TOML | Convert structured values between these encodings. An array of objects can become a table. Top-level arrays are wrapped in a rows key for TOML. Some types, including nulls, cannot be represented in TOML. |
 | Files and folders | Combine into ZIP, 7z, RAR, TAR or TAR.GZ, or gzip an individual file. Extract and repack ZIP-based archives, 7z, RAR, TAR, TAR.GZ and GZ. Extraction rejects unsafe paths and links and limits output to 4 GiB and 50,000 entries. |
 
-## Included conversion tools
+## Optional conversion tools
 
-The **Windows x64 release ZIP** contains all seven programs below, each in its own folder. It needs no separate installers, PATH changes or downloads. **Engines** shows the status of each tool. The CLI, Home, tray and watch folders use the same local tools. If a tool is missing, extract the whole ZIP again and choose **Scan again**. The checksums and source locations are in [the packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
+Open **Engines** from Home. Each missing tool has a size and a **Download** button. Rile verifies the size and SHA-256 against the list installed by Setup, then installs the tool in its own directory. No separate installers or PATH changes are needed. **Ready** means the tool is available offline. The tray, Home and running watch folders pick up the new tool automatically. **Cancel** stops the current download and any remaining queue, keeping completed tools.
+
+**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.1 choose **Engines → Install from file…** and select a pack without extracting it. Only matching v0.4.1 packs are accepted.
+
+The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. Upstream sources and notices are in [the packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
 
 For standalone source builds, Linux, macOS and the smaller developer artifacts, Rile can also discover local executables in a flat `engines` directory, on PATH or in standard installation directories.
 
 | Program | Enables |
 | --- | --- |
-| FFmpeg | Video and audio transcoding, audio extraction, video stills, GIF and subtitle conversion. GIF defaults to 12 fps and at most 480 pixels wide. |
-| ImageMagick 7 (magick) | JPEG XL, Photoshop, JPEG 2000, EXR, PCX and camera formats supported by the packaged decoders. |
-| LibreOffice (soffice) | Layout-aware Office exports, older Office formats and slide or page images via PDF. |
-| Pandoc | Additional markup, document and e-book routes. Runs in sandbox mode. Some installations restrict template-based exports. |
-| calibre (ebook-convert) | Additional e-book formats, including MOBI and AZW3. |
-| Poppler (pdftotext) | Enhanced whole-document text extraction. Native extraction remains available without it. |
-| Tesseract | Text recognition from supported raster images. The Windows ZIP includes English and Arabic models. |
+| [FFmpeg](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-ffmpeg-x64.7z) | Video and audio transcoding, audio extraction, video stills, GIF and subtitle conversion. GIF defaults to 12 fps and at most 480 pixels wide. |
+| [ImageMagick 7 (magick)](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-magick-x64.7z) | JPEG XL, Photoshop, JPEG 2000, EXR, PCX and camera formats supported by the packaged decoders. |
+| [LibreOffice (soffice)](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-libreoffice-x64.7z) | Layout-aware Office exports, older Office formats and slide or page images via PDF. |
+| [Pandoc](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-pandoc-x64.7z) | Additional markup, document and e-book routes. Runs in sandbox mode. Some installations restrict template-based exports. |
+| [calibre (ebook-convert)](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-calibre-x64.7z) | Additional e-book formats, including MOBI and AZW3. |
+| [Poppler (pdftotext)](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-pdftotext-x64.7z) | Enhanced whole-document text extraction. Native extraction remains available without it. |
+| [Tesseract](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-tesseract-x64.7z) | Text recognition from supported raster images. The Tesseract pack includes English and Arabic models. |
 
 Use trusted files and up-to-date engines. External applications run with the current user's permissions. Conversion does not sanitize active content. An engine being present does not guarantee every codec, profile or input variant works.
 
@@ -180,13 +187,15 @@ cargo clippy --release --locked --all-targets -- -D warnings
 
 Use a normal default-feature build for the desktop app. The no-default-features build produces a CLI-only executable with the same name. The repository includes a GitHub Actions build matrix for Windows, Linux and macOS.
 
-The release workflow verifies the Windows ZIP checksum and runs the extracted application with a clean profile on Windows Server 2022 and 2025 runners. It checks tray launch, relaunch and exit, then runs conversions through all seven tools with only Windows system directories on PATH. Windows 10 and 11 desktop sessions still need direct testing.
+The Windows release uses [Inno Setup](https://jrsoftware.org/isinfo.php). Its solid LZMA2 archive contains both Rile executables, the engine index and license notices. Staging omits unrelated command-line tools, interactive editing resources, grammar checks, spelling suggestions and most toolbar themes. Seven separate engine packs keep the document filters, fonts, hyphenation files and both OCR models with the relevant tool. Setup requests NTFS compression for installed files where supported.
+
+The release workflow verifies the installer checksum and runs the exact EXE on Windows Server 2022 and 2025. It checks Start menu and uninstall registration, tray launch, relaunch and exit, then tests a built-in conversion, rejects a corrupted pack, installs each optional pack and runs conversions through all seven tools with only Windows system directories on PATH. It uninstalls and verifies that unrelated files stay in place. After publication it repeats the tests with the public downloads. The installer is built on a Windows x64 host with Python 3.11 or later, 7-Zip, Windows SDK tools and Inno Setup 6. See [the workflow](.github/workflows/ci.yml) for the complete build.
 
 The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests launch the standalone executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a canceled OLE drag outside the wheel and a successful JPEG conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 
 ## Differences from upstream
 
-Windows has a native tray and independent drop window. X11 and macOS use a floating viewport while the app stays open. Wayland uses Home. This version accepts local paths only. Browser URL downloads, automatic engine installation, Explorer context menus, cloud services, translations, signing, camera RAW development, legacy HWP, CAD, 3D and GIS converters are outside this release. Some conversions use text reflow and the programs listed above. The format catalog reports which routes are available on this machine.
+Windows has a native tray and independent drop window. X11 and macOS use a floating viewport while the app stays open. Wayland uses Home. This version accepts local paths only. Conversion from arbitrary web URLs, Explorer context menus, cloud services, translations, signing, camera RAW development, legacy HWP, CAD, 3D and GIS converters are outside this release. Some conversions use text reflow and the programs listed above. The format catalog reports which routes are available on this machine.
 
 ## Source and credits
 

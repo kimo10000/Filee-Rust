@@ -1,32 +1,34 @@
-Rile 0.4.0 for Windows x64
+Rile 0.4.1 for Windows x64
 
-Download Rile-0.4.0-Windows-x64-Tray.zip. It contains the app, the
-command line and all seven conversion tools. No separate installation,
-administrator access or first-run download is needed. The Engine-Sources
-ZIP is for developers only.
+1. Quit any older copy from the tray. Run Rile-0.4.1-Windows-x64-Setup.exe.
+   Setup installs the desktop app and command line for your account.
+   The installer is unsigned.
+2. On the last page, open Rile to choose optional engines. Click Download
+   next to a tool to add it. Its size is shown before you start.
+   Download all adds every missing tool. Close skips all downloads.
+3. Open Engines from Home any time. Rile verifies each download before
+   installing it. When the row says Ready, the tool works offline.
+   No separate program setup or restart is required.
 
-1. Quit the older version from its tray menu.
-2. Extract the entire ZIP to a permanent location with a short path.
-   Keep the engines folder beside both executables.
-3. Run rile-desktop.exe. Click the tray icon beside the clock or under
-   the hidden icons arrow to open Home. Closing Home returns to the tray.
+For an offline computer, download the packs you need from
+https://github.com/kimo10000/Rile/releases/tag/v0.4.1
+Copy the .7z files to that computer, then open Engines, choose Install
+from file and select one pack at a time. Leave the files compressed.
+The Sources archive is only for developers.
 
-Hold Ctrl while dragging files in Explorer. Release over a format to
-convert. Press Tab to see more formats. Once Rile receives the file,
+Click the tray icon to open Home. Closing Home normally keeps Rile in
+the tray. Hold Ctrl while dragging a file in Explorer. Release over a
+format to convert. Tab shows more formats. After Rile receives the drag,
 release in the center, between formats or outside the wheel to cancel.
-Esc also cancels the drag. Canceled drops create no converted file
-and do not fall through to Explorer as a copy.
+Esc also cancels. Ctrl clicks and keyboard shortcuts still work.
 
-Right-click the tray icon for Settings, Show drop wheel, Ctrl + drag
-and Quit Rile. Turn off Ctrl + drag to use Explorer's normal copy
-gesture everywhere. Home also accepts clicks, Ctrl+O and plain drops.
+Upgrading from the portable ZIP keeps your settings and history.
+If you previously enabled startup, open Settings, General and select
+Use this copy. Setup leaves your original portable folder untouched.
 
-Open Engines to check the seven included tools. They cover audio,
-video, subtitles, extra image formats, Office layouts, markup, e-books,
-PDF text and English and Arabic OCR. File support depends on the
-format, codec and contents. See engines/ENGINES.txt for credits.
+To uninstall, right-click the tray icon, choose Quit Rile, then remove
+Rile from Windows Settings under Apps. Your personal files, preferences
+and history stay in place.
 
-The portable build is unsigned. Use trusted input files. Existing
-preferences and history stay in your profile. If Start with Windows
-was enabled, open Settings, General and select Use this copy after
-moving or upgrading. The optional CLI is rile.exe.
+The default install folder is %LOCALAPPDATA%\Programs\Rile. The CLI
+is rile.exe. See engines\ENGINES.txt for third-party notices.

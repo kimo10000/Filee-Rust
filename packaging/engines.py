@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import tarfile
-import tomllib
 import zipfile
+
+from build_setup import stage_packs
 
 
 # Each key names an isolated runtime directory. Check before extracting any
@@ -149,14 +150,10 @@ def unpack(name, archive, folder, dest):
 
 
 def bundle(tmp, out):
-    # Compress directly into the release layout. The packaging job can
-    # append the two tested executables without recompressing every tool.
     manifest = Path(__file__).resolve().with_name("Cargo.toml")
     if not manifest.is_file():
         manifest = manifest.parent.parent / "Cargo.toml"
-    version = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
-    package = f"Rile-{version}-Windows-x64-Tray"
-    engines = tmp / package / "engines"
+    engines = tmp / "engines"
     engines.mkdir(parents=True)
     sources = tmp / "sources"
     sources.mkdir()
@@ -165,6 +162,10 @@ def bundle(tmp, out):
     shutil.copy2(notice, sources)
     shutil.copy2(__file__, sources)
     shutil.copy2(manifest, sources)
+    for filename in ("build_setup.py", "Rile.iss"):
+        shutil.copy2(Path(__file__).with_name(filename), sources)
+    (sources / "assets").mkdir()
+    shutil.copy2(manifest.parent / "assets/rile.svg", sources / "assets")
     archives = {}
     with ThreadPoolExecutor(4) as pool:
         for name, (url, sha, _) in TOOLS.items():
@@ -176,7 +177,7 @@ def bundle(tmp, out):
             unpack(name, file, tmp / f"extract-{name}", engines / name)
         (sources / "SHA256SUMS").write_text(
             "".join(f"{job.result()}  {file}\n" for file, job in src.items()), encoding="utf-8")
-    # Put license texts in the application ZIP as well as the source archives.
+    # Put license texts in the installed application as well as the source archives.
     licenses = engines / "licenses"
     licenses.mkdir()
     for archive, license_name in (("ffmpeg-9.1.tar.gz", "COPYING.GPLv3"),
@@ -217,10 +218,10 @@ def bundle(tmp, out):
             raise RuntimeError("No LibreOffice PDF")
     out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out / "engine-sources.zip", "w") as z:
-        for file in sorted(sources.iterdir()):
-            z.write(file, file.name)
-    subprocess.run(["7z", "a", "-tzip", "-mx=5", "-bso0", out / "engines.zip", package],
-                   cwd=tmp, check=True)
+        for file in sorted(sources.rglob("*")):
+            if file.is_file():
+                z.write(file, file.relative_to(sources))
+    stage_packs(engines, out)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
-name: Portable Windows tools
+name: Optional Windows tools
 on:
   workflow_call:
   push:
     branches: ["release/**"]
     paths:
       - packaging/engines.py
+      - packaging/build_setup.py
       - packaging/ENGINES.txt
       - .github/workflows/engines.yml
 permissions:
@@ -17,12 +18,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare portable programs and sources
+      - name: Prepare verified packs, installer index and sources
         run: python packaging/engines.py dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Rile-engines
-          path: dist/*.zip
+          name: Rile-engine-index
+          path: dist/catalog/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rile-engine-packs
+          path: dist/packs/*.7z
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rile-engine-source
+          path: dist/engine-sources.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 3

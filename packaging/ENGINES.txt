@@ -39,8 +39,8 @@ can read its models from folders with international names.
 https://github.com/tesseract-ocr/tesseract/tree/5.5.6
 https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0
 
-The separate Engine-Sources ZIP on this release includes upstream sources
+The separate Sources ZIP on this release includes upstream sources
 and the packaging script. See the individual packages for license text
 and attribution, including dependencies. Microsoft Visual C++ runtime
 components accompanying the programs remain copyright Microsoft.
-https://github.com/kimo10000/Rile/releases/tag/v0.4.0
+https://github.com/kimo10000/Rile/releases/tag/v0.4.1
