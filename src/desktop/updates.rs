@@ -36,6 +36,13 @@ struct Asset {
 #[derive(Clone, Debug)]
 pub(super) struct Upgrade {
     pub(super) version: String,
+    package: Package,
+    // Present only when the selected package is an incremental update.
+    full: Option<Package>,
+}
+
+#[derive(Clone, Debug)]
+struct Package {
     path: String,
     bytes: u64,
     sha256: String,
@@ -67,13 +74,42 @@ fn select(release: Release, current: &str) -> Result<Option<Upgrade>> {
     {
         return Ok(None);
     }
-    let name = format!("Rile-{tag}-Windows-x64-Setup.exe");
+    // The 0.4.2 updater knows only Setup.exe. For this release only,
+    // that exact name carries the patch and Full.exe is the complete app.
+    let bridge = tag == "0.4.3";
+    let full_name = if bridge { "Full" } else { "Setup" };
+    let full = package(&release.assets, tag, full_name)?
+        .context("The Windows installer is not available yet")?;
+    let delta = if bridge && current == "0.4.2" {
+        "Setup".to_owned()
+    } else {
+        format!("From-{current}")
+    };
+    // A missing, unsuitable or malformed patch never authorizes a different
+    // download in the background. Show the size of the verified full option.
+    let patch = package(&release.assets, tag, &delta)
+        .ok()
+        .flatten()
+        .filter(|p| p.bytes < full.bytes);
+    let (package, full) = match patch {
+        Some(patch) => (patch, Some(full)),
+        None => (full, None),
+    };
+    Ok(Some(Upgrade {
+        version: tag.into(),
+        package,
+        full,
+    }))
+}
+
+fn package(assets: &[Asset], tag: &str, kind: &str) -> Result<Option<Package>> {
+    let name = format!("Rile-{tag}-Windows-x64-{kind}.exe");
     let path = format!("/kimo10000/Rile/releases/download/v{tag}/{name}");
-    let asset = release
-        .assets
-        .into_iter()
-        .find(|asset| asset.name == name)
-        .context("The Windows update is not available yet")?;
+    let mut matches = assets.iter().filter(|asset| asset.name == name);
+    let Some(asset) = matches.next() else {
+        return Ok(None);
+    };
+    ensure!(matches.next().is_none(), "Ambiguous Windows package");
     ensure!(
         asset.browser_download_url == format!("https://github.com{path}")
             && (1..=MAX_SETUP).contains(&asset.size),
@@ -85,8 +121,7 @@ fn select(release: Release, current: &str) -> Result<Option<Upgrade>> {
         .and_then(|s| s.strip_prefix("sha256:"))
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .context("Missing release checksum")?;
-    Ok(Some(Upgrade {
-        version: tag.into(),
+    Ok(Some(Package {
         path,
         bytes: asset.size,
         sha256: hash.to_ascii_lowercase(),
@@ -164,13 +199,13 @@ fn receive(
             break;
         }
         total += n as u64;
-        ensure!(total <= build.bytes, "Unexpected installer size");
+        ensure!(total <= build.package.bytes, "Unexpected installer size");
         output.write_all(&buffer[..n])?;
         hash.update(&buffer[..n]);
         report(total);
     }
     ensure!(
-        total == build.bytes && format!("{:x}", hash.finalize()) == build.sha256,
+        total == build.package.bytes && format!("{:x}", hash.finalize()) == build.package.sha256,
         "Installer verification failed"
     );
     Ok(())
@@ -187,7 +222,7 @@ fn download(
         .prefix("Rile-")
         .suffix(".exe")
         .tempfile_in(dir)?;
-    receive(http::open(&build.path)?, &mut temp, build, stop, report)?;
+    receive(http::open(&build.package.path)?, &mut temp, build, stop, report)?;
     temp.as_file().sync_all()?;
     Ok(temp.into_temp_path())
 }
@@ -418,7 +453,13 @@ impl Desktop {
         ui.colored_label(t.sub, format!("Installed  ·  Rile {CURRENT}"));
         if let Some(build) = self.updates.next.clone() {
             ui.label(RichText::new(format!("Rile {} is available", build.version)).font(bold(17.)));
-            ui.label("Rile will close, install the update and reopen. Your engines, settings and history stay in place.");
+            if let Some(full) = &build.full {
+                let saved = (full.bytes - build.package.bytes) as f64 / 1_000_000.;
+                ui.label(format!("Changed files only  ·  Saves {saved:.1} MB"));
+            } else {
+                ui.label("Full app update  ·  No smaller update for this version");
+            }
+            ui.label("Rile will close, update and reopen. Installed engines, settings and history stay in place.");
             ui.hyperlink_to(
                 "Release notes",
                 format!(
@@ -428,7 +469,7 @@ impl Desktop {
             );
             if let Some(stop) = &self.updates.stop {
                 ui.add(
-                    ProgressBar::new(self.updates.bytes as f32 / build.bytes as f32)
+                    ProgressBar::new(self.updates.bytes as f32 / build.package.bytes as f32)
                         .show_percentage(),
                 );
                 if ui.button("Cancel").clicked() {
@@ -441,7 +482,7 @@ impl Desktop {
                 }
                 let text = format!(
                     "Update & restart  ·  {:.1} MB",
-                    build.bytes as f64 / 1_000_000.
+                    build.package.bytes as f64 / 1_000_000.
                 );
                 let primary = Button::new(RichText::new(text).color(t.on_accent()))
                     .fill(t.accent)
@@ -452,6 +493,12 @@ impl Desktop {
                     .clicked()
                 {
                     self.updates.start(ui.ctx(), build);
+                } else if let Some(full) = &build.full {
+                    let size = full.bytes as f64 / 1_000_000.;
+                    ui.hyperlink_to(
+                        format!("Full installer for repairs  ·  {size:.1} MB"),
+                        format!("https://github.com{}", full.path),
+                    );
                 }
             }
         }
@@ -509,10 +556,10 @@ mod tests {
         let mut beta = release("0.5.0");
         beta.prerelease = true;
         assert!(select(beta, current)?.is_none());
-        let mut wrong = release("0.4.3");
+        let mut wrong = release("0.4.4");
         wrong.assets[0].browser_download_url.push_str(".other");
         assert!(select(wrong, current).is_err());
-        let mut missing = release("0.4.3");
+        let mut missing = release("0.4.4");
         missing.assets[0].digest = None;
         assert!(select(missing, current).is_err());
         let build = select(release("0.4.10"), current)?.unwrap();
@@ -526,6 +573,60 @@ mod tests {
         Ok(())
     }
 
+    fn asset(tag: &str, kind: &str, bytes: u64) -> Asset {
+        let mut item = release(tag).assets.remove(0);
+        item.name = item.name.replace("Setup", kind);
+        item.browser_download_url = item.browser_download_url.replace("Setup", kind);
+        item.size = bytes;
+        item
+    }
+
+    #[test]
+    fn picks_only_a_smaller_verified_delta_for_the_exact_upgrade_pair() -> Result<()> {
+        let candidate = || {
+            let mut next = release("0.4.5");
+            next.assets.push(asset("0.4.5", "From-0.4.4", 1));
+            next.assets.push(asset("0.4.5", "From-0.4.3", 2));
+            next
+        };
+        let build = select(candidate(), "0.4.3")?.unwrap();
+        assert!(build.package.path.ends_with("-From-0.4.3.exe"));
+        assert_eq!(build.package.bytes, 2);
+        assert_eq!(build.full.unwrap().bytes, 3);
+        assert!(select(candidate(), "0.4.1")?.unwrap().full.is_none());
+        for index in 0..5 {
+            let mut next = candidate();
+            let patch = &mut next.assets[2];
+            match index {
+                0 => patch.digest = None,
+                1 => patch.size = 3,
+                2 => patch.size = 0,
+                3 => patch.browser_download_url.push_str(".other"),
+                _ => next.assets.push(asset("0.4.5", "From-0.4.3", 1)),
+            }
+            let build = select(next, "0.4.3")?.unwrap();
+            assert!(build.package.path.ends_with("-Setup.exe") && build.full.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_setup_name_is_a_patch_only_for_the_042_to_043_transition() -> Result<()> {
+        for current in ["0.4.1", "0.4.2"] {
+            let mut next = release("0.4.3");
+            next.assets.push(asset("0.4.3", "Full", 10));
+            let build = select(next, current)?.unwrap();
+            if current == "0.4.2" {
+                assert!(build.package.path.ends_with("-Setup.exe"));
+                assert_eq!(build.full.unwrap().bytes, 10);
+            } else {
+                assert!(build.package.path.ends_with("-Full.exe"));
+                assert!(build.full.is_none());
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn hosted_install_public_update() -> Result<()> {
         if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
@@ -533,10 +634,16 @@ mod tests {
         {
             return Ok(());
         }
-        // The release workflow places this test host in a real v0.4.1
-        // installation. Use the prior version only for the version comparison.
-        let build = select(latest()?, "0.4.1")?.context("No update from 0.4.1")?;
+        let previous = std::env::var("RILE_TEST_BASE")?;
+        let build = select(latest()?, &previous)?.context("Missing public update")?;
         ensure!(build.version == CURRENT, "Latest release changed");
+        let full = build.full.as_ref().context("Expected a smaller incremental update")?;
+        println!(
+            "Selected {} ({} bytes, full size {} bytes)",
+            build.package.path, build.package.bytes, full.bytes
+        );
+        let expected = std::env::var("RILE_TEST_PATCH_SHA256")?;
+        ensure!(build.package.sha256 == expected, "Wrong public patch");
         let ctx = Context::default();
         configure(&ctx);
         let mut app = Desktop::new(vec![], Engines::discover());
@@ -605,7 +712,7 @@ mod tests {
             let release = latest()?;
             let build = select(release, "0.4.0")?.context("Expected a public setup release")?;
             let setup = download(&build, &AtomicBool::new(false), |_| {})?;
-            assert_eq!(fs::metadata(&setup)?.len(), build.bytes);
+            assert_eq!(fs::metadata(&setup)?.len(), build.package.bytes);
             assert_eq!(&fs::read(&setup)?[..2], b"MZ");
         }
         Ok(())

@@ -12,3 +12,42 @@ jobs:
       - name: Exercise Setup and Windows Delta API with an installed reference
         shell: pwsh
         run: python packaging/test_patch_install.py
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: |
+          cargo +stable fmt --all
+          echo RILE_PATCH_START
+          git diff --no-color
+          echo RILE_PATCH_END
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo +stable test --locked
+      - name: Exercise the prompt with a single real pack on Windows
+        if: always() && runner.os == 'Windows'
+        env:
+          RILE_TEST_PROMPT: 'yes'
+        run: |
+          $messages = cargo +stable test --locked --lib --no-run --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'rile' -and $_.executable -and $_.profile.test }
+          if (@($tests).Count -ne 1) { throw "Missing engine test executable" }
+          New-Item -ItemType Directory -Path isolated/engines -Force
+          Copy-Item packaging/ENGINES.txt, packaging/packs.json isolated/engines/
+          Copy-Item -LiteralPath $tests.executable -Destination isolated/engine-test.exe
+          & ./isolated/engine-test.exe hosted_download_prompt_and_resume --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
