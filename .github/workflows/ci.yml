@@ -1,4 +1,4 @@
-name: Single EXE packaging preflight
+name: Trimmed conversion suite
 on: [push]
 permissions:
   contents: read
@@ -16,21 +16,13 @@ jobs:
           name: Rile-Windows-ZIP
           github-token: ${{ github.token }}
           run-id: 52507985635
-      - name: Build the smaller installer using v0.4.0 as a baseline
+      - name: Exercise document and e-book round trips on a trimmed installation
         run: |
           $name = "Rile-0.4.0-Windows-x64-Tray"
           if ((Get-FileHash "$name.zip").Hash -ne '041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8') { throw "Wrong package" }
           7z x -bso0 "$name.zip"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item $name payload
-          python packaging/build_setup.py payload dist
+          python -c "from pathlib import Path; import sys; sys.path.insert(0,'packaging'); from build_setup import trim; trim(Path('payload/engines'))"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-tray-test
-          github-token: ${{ github.token }}
-          run-id: 52507985635
-      - name: Test installer, shortcut, converted files and uninstall
-        run: |
-          Move-Item dist/*.exe* .
-          python packaging/verify_setup.py
+          python packaging/check_windows.py payload
