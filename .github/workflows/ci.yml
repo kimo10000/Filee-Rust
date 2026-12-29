@@ -1,40 +1,43 @@
-name: Windows installer sizing
+name: Inspect Windows application resources
 on: [push]
 permissions:
   contents: read
   actions: read
 jobs:
-  profile:
+  inventory:
     runs-on: windows-latest
     steps:
-      - name: Check available compilers
-        shell: pwsh
+      - name: Identify installer compiler
         run: |
-          Get-Command ISCC.exe, makensis.exe, 7z -ErrorAction SilentlyContinue | Format-List Name, Source, Version
-          Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*" -Filter ISCC.exe
+          ISCC.exe /?
           exit 0
       - uses: actions/download-artifact@v4
         with:
           name: Rile-Windows-ZIP
           github-token: ${{ github.token }}
           run-id: 52507985635
-      - name: Measure distribution
+      - name: Check converter components
         shell: python
         run: |
-          from collections import defaultdict
+          from collections import Counter
           from pathlib import Path
           import zipfile
-          z = zipfile.ZipFile(next(Path.cwd().glob('*.zip')))
-          sizes = defaultdict(lambda: [0,0,0])
-          files = [i for i in z.infolist() if not i.is_dir()]
-          for i in files:
-              parts = i.filename.split('/')[1:]
-              for j in range(min(len(parts), 6)+1):
-                  d=sizes['/'.join(parts[:j])]
-                  d[0]+=i.file_size
-                  d[1]+=i.compress_size
-                  d[2]+=1
-          for name,(size, packed, count) in sorted(sizes.items()):
-              if size>4800000 or name.count('/') < 2:
-                  print(f"{size/1e6:7.1f} {packed/1e6:7.1f} {count:5} {name}")
-          print("Longest relative file",max((len(i.filename.split('/',1)[1]),i.filename) for i in files))
+          z=zipfile.ZipFile(next(Path.cwd().glob('*.zip')))
+          files=[i for i in z.infolist() if not i.is_dir()]
+          for prefix, depth in [('libreoffice/program/resource',-1),('libreoffice/share/extensions',-2),('libreoffice/share/config',0),('libreoffice/share/registry/res',-2),('calibre/app/resources',0),('calibre',0),('magick',0),('tesseract',0),('poppler/Library/bin',-2),('libreoffice/program',-2)]:
+              sizes=Counter()
+              names=[]
+              for i in files:
+                  a=i.filename.split('/engines/'+prefix+'/')
+                  if len(a)==2:
+                      parts=a[1].split('/')
+                      if depth==-2: col=Path(parts[-1]).suffix
+                      else: col=parts[depth]
+                      sizes[col]+=i.file_size
+                      if depth==-2 and len(parts)==1 and parts[-1].endswith('.exe'):
+                          names.append(parts[-1])
+              print('sizes',prefix,[(k,round(v/1e6,2)) for k,v in sizes.most_common(64)])
+              if names: print('exe',prefix,names)
+          for key in ('program/resource/', 'share/extensions/dict-en/', 'share/registry/res/', 'share/config/', 'share/fonts/'):
+              sample=[i.filename.split(key)[-1] for i in files if '/libreoffice/'+key in i.filename]
+              print("sample", key, sample[:12])
