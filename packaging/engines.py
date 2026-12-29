@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+import tomllib
 import zipfile
 
 
@@ -92,6 +93,24 @@ def download(dest, url, expected=None):
     return digest
 
 
+def set_ocr_utf8(exe, scratch):
+    # Tesseract 5.5.6 canonicalizes model paths through the process code page.
+    # The pinned executable has no manifest. Request UTF-8 for this process
+    # only, without changing the user's Windows language or system locale.
+    sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    mt = max(sdk.glob("10.*/x64/mt.exe"))
+    utf8 = scratch / "tesseract-utf8.manifest"
+    utf8.write_text("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>""", encoding="utf-8")
+    subprocess.run([mt, "-nologo", "-manifest", utf8, f"-outputresource:{exe};#1"], check=True)
+
+
 def unpack(name, archive, folder, dest):
     print("Unpacking", name, flush=True)
     folder.mkdir()
@@ -116,6 +135,7 @@ def unpack(name, archive, folder, dest):
         for extra in ("ffplay.exe", "ffprobe.exe"):
             (root / "bin" / extra).unlink(missing_ok=True)
     if name == "tesseract":
+        set_ocr_utf8(exe, folder.parent)
         for other in ("$PLUGINSDIR", "$TEMP"):
             if (root / other).exists():
                 shutil.rmtree(root / other)
@@ -129,14 +149,22 @@ def unpack(name, archive, folder, dest):
 
 
 def bundle(tmp, out):
-    engines = tmp / "engines"
-    engines.mkdir()
+    # Compress directly into the release layout. The packaging job can
+    # append the two tested executables without recompressing every tool.
+    manifest = Path(__file__).resolve().with_name("Cargo.toml")
+    if not manifest.is_file():
+        manifest = manifest.parent.parent / "Cargo.toml"
+    version = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
+    package = f"Rile-{version}-Windows-x64-Tray"
+    engines = tmp / package / "engines"
+    engines.mkdir(parents=True)
     sources = tmp / "sources"
     sources.mkdir()
     notice = Path(__file__).with_name("ENGINES.txt")
     shutil.copy2(notice, engines)
     shutil.copy2(notice, sources)
     shutil.copy2(__file__, sources)
+    shutil.copy2(manifest, sources)
     archives = {}
     with ThreadPoolExecutor(4) as pool:
         for name, (url, sha, _) in TOOLS.items():
@@ -191,12 +219,12 @@ def bundle(tmp, out):
     with zipfile.ZipFile(out / "engine-sources.zip", "w") as z:
         for file in sorted(sources.iterdir()):
             z.write(file, file.name)
-    subprocess.run(["7z", "a", "-tzip", "-mx=5", "-bso0", out / "engines.zip", "engines"],
+    subprocess.run(["7z", "a", "-tzip", "-mx=5", "-bso0", out / "engines.zip", package],
                    cwd=tmp, check=True)
 
 
 if __name__ == "__main__":
     if os.name != "nt":
-        sys.exit("Use a Windows x64 build host with 7-Zip.")
+        sys.exit("Use a Windows x64 build host with 7-Zip and Windows SDK tools.")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         bundle(Path(directory).resolve(), Path(sys.argv[1]).resolve())

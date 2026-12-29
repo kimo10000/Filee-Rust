@@ -29,7 +29,7 @@ pub fn command(tool: &str, e: &Engines) -> Result<Command> {
                     .env_remove("MAGICK_CODER_MODULE_PATH");
             }
             "tesseract" => {
-                cmd.env("TESSDATA_PREFIX", bin.join("tessdata"));
+                cmd.env_remove("TESSDATA_PREFIX");
             }
             "calibre" => {
                 cmd.env_remove("CALIBRE_DEVELOP_FROM")
@@ -280,9 +280,8 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
         }
         Route::Ocr => {
             let mut c = command("tesseract", e)?;
-            let base = dst.with_extension("");
-            if matches!(detect(src).as_str(), "png" | "jpg" | "tiff" | "bmp") {
-                c.arg(src);
+            let input = if matches!(detect(src).as_str(), "png" | "jpg" | "tiff" | "bmp") {
+                src.to_owned()
             } else {
                 let raster = dst.with_file_name("ocr.png");
                 let options = Settings {
@@ -290,11 +289,18 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
                     ..s.clone()
                 };
                 crate::picture::convert(src, &raster, &options)?;
-                c.arg(raster);
-            }
-            c.arg(base);
+                raster
+            };
             if e.bundled("tesseract") {
-                c.args(["-l", "eng+ara"]);
+                // The Windows build can lose non-ASCII characters in its
+                // environment and arguments. Open the files here and load
+                // both models relative to the tool's working directory.
+                c.args(["stdin", "stdout", "-l", "eng+ara"])
+                    .args(["--tessdata-dir", "./tessdata"])
+                    .stdin(fs::File::open(input)?)
+                    .stdout(fs::File::create_new(dst)?);
+            } else {
+                c.arg(input).arg(dst.with_extension(""));
             }
             run(c, s)?;
             ensure!(dst.exists(), "OCR produced no text");

@@ -48,7 +48,11 @@ def check(root, work):
     if b"Portable" not in raw or "Portable" not in text.read_text(encoding="utf-8"):
         raise RuntimeError("PDF text was not preserved")
     png = convert(convert(sample, "pdf", "native"), "png", "raster")
-    ocr = convert(png, "txt", "ocr")
+    # Check the installation directory, the source and the output for
+    # accidental use of a legacy Windows code page by the OCR engine.
+    scan = work / "صورة.png"
+    scan.write_bytes(png.read_bytes())
+    ocr = convert(scan, "txt", "نص")
     if "portable" not in ocr.read_text(encoding="utf-8").lower():
         raise RuntimeError(f"OCR did not recover sample text: {ocr.read_bytes()!r}")
     for fmt in ("psd", "jxl", "jp2", "exr", "pcx"):
@@ -82,5 +86,8 @@ def check(root, work):
 
 
 if __name__ == "__main__":
+    # Redirected Windows consoles may default to a legacy code page.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="Rile check ") as tmp:
         check(Path(sys.argv[1]).resolve(), Path(tmp).resolve())

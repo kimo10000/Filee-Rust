@@ -34,6 +34,8 @@ https://github.com/oschwartz10612/poppler-windows/tree/v26.09.0-0
 https://github.com/conda-forge/poppler-feedstock
 
 Tesseract 5.5.6 and tessdata_fast 4.1.0 English and Arabic, Apache 2.0
+Rile adds a UTF-8 application manifest to the Windows executable so it
+can read its models from folders with international names.
 https://github.com/tesseract-ocr/tesseract/tree/5.5.6
 https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0
 
