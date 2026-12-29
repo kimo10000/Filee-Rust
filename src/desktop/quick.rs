@@ -219,24 +219,40 @@ impl Trigger {
 }
 
 pub(super) fn worker(files: Vec<PathBuf>, s: Settings, engines: Engines) -> Receiver<Update> {
+    worker_with_wake(files, s, engines, || {})
+}
+
+pub(super) fn worker_with_wake(
+    files: Vec<PathBuf>,
+    s: Settings,
+    engines: Engines,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Receiver<Update> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
+        let send = |event| {
+            if tx.send(event).is_ok() {
+                wake();
+            }
+        };
         let run = || -> anyhow::Result<()> {
             let paths = batch::expand(&files, true, &s)?;
             anyhow::ensure!(!paths.is_empty(), "No matching files");
             let engines = engines::ask(&paths, &s, &engines, |request| {
-                let _ = tx.send(Update::Need(request));
+                send(Update::Need(request));
             })?;
             let mut s = video::configure_job(&paths, &s, &engines, |req| {
-                let _ = tx.send(Update::Frames(req));
+                send(Update::Frames(req));
             })?;
             s.track_outputs = true;
+            // Count the jobs after expansion, deduplication and any user prompts.
+            send(Update::Started(batch::job_count(&paths, &s)));
             batch::run(&paths, &s, &engines, |_, out| {
-                let _ = tx.send(Update::Item(out.clone()));
+                send(Update::Item(out.clone()));
             })?;
             Ok(())
         };
-        let _ = tx.send(Update::Done(run().map_err(|e| format!("{e:#}"))));
+        send(Update::Done(run().map_err(|e| format!("{e:#}"))));
     });
     rx
 }

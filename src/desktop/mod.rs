@@ -55,6 +55,7 @@ enum Dialog {
     Crop,
 }
 enum Update {
+    Started(usize),
     Need(engines::Request),
     Frames(Box<video::Picker>),
     Item(Outcome),
@@ -88,6 +89,7 @@ struct Desktop {
     home: bool,
     picker: Option<Pos2>,
     quick_job: bool,
+    job_count: usize,
     save_path: Option<PathBuf>,
     preset_name: String,
     preset_message: String,
@@ -296,6 +298,7 @@ impl Desktop {
             home: inputs.is_empty(),
             picker: None,
             quick_job: false,
+            job_count: 0,
             save_path: None,
             preset_name: String::new(),
             preset_message: String::new(),
@@ -411,6 +414,7 @@ impl Desktop {
     }
     fn launch(&mut self, s: Settings, quick: bool) {
         self.quick_job = quick;
+        self.job_count = 0;
         self.settings.cancel = s.cancel.clone();
         self.rx = Some(quick::worker(self.queue.clone(), s, self.engines.clone()));
         self.status.clear();
@@ -424,6 +428,7 @@ impl Desktop {
             let mut done = None;
             loop {
                 match rx.try_recv() {
+                    Ok(Update::Started(count)) => self.job_count = count,
                     Ok(Update::Frames(req)) => self.frames.push_back(req),
                     Ok(Update::Need(req)) => self.downloads.requests.push_back(req),
                     Ok(Update::Item(item)) => {

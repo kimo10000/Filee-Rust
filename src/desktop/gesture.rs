@@ -6,6 +6,7 @@ mod cancel;
 mod interaction;
 mod layer;
 mod mouse;
+mod progress;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -650,14 +651,8 @@ fn agent(
         let mut bounds = Bounds::default();
         let mut incoming = vec![];
         let mut choices = vec![];
-        let mut result_until = None;
-        let mut result = View::default();
-        let mut job: Option<Receiver<Update>> = None;
-        let mut waiting = false;
-        let mut done = 0;
-        let mut total = 0;
-        let mut failed = false;
-        let mut cancel = None::<Arc<std::sync::atomic::AtomicBool>>;
+        let mut error_until = None;
+        let mut job: Option<progress::Job> = None;
         let mut press = quick::Press::default();
         let mut released_at = None;
         let mut preview_until = None;
@@ -690,7 +685,15 @@ fn agent(
                     }
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
-                        2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
+                        2 => {
+                            // TrackPopupMenu runs a nested message loop. Do not leave
+                            // a progress window above it while the user chooses.
+                            if let Some(job) = &mut job {
+                                job.dismiss();
+                                overlay.hide(hwnd);
+                            }
+                            menu(hwnd, prefs.gesture, health.drop_error.is_none())
+                        }
                         7 => 7,
                         6 => 3, // close the tray host through the normal Quit path
                         3 | 4 => {
@@ -702,7 +705,10 @@ fn agent(
                     if matches!(action, 1 | 3 | 5 | 7) {
                         manual = false;
                         preview_until = None;
-                        result_until = None;
+                        error_until = None;
+                        if let Some(job) = &mut job {
+                            job.dismiss();
+                        }
                         trigger.cancel();
                         cancel_area = None;
                         overlay.hide(hwnd);
@@ -783,7 +789,7 @@ fn agent(
             if manual && health.drop_error.is_none() && job.is_none() {
                 preview_until = Some(now + Duration::from_secs(20));
             }
-            let mut input = if enabled || preview_until.is_some() {
+            let mut input = if enabled || preview_until.is_some() || job.is_some() {
                 sample(hwnd, &target)
             } else {
                 quick::Pointer::default()
@@ -835,7 +841,7 @@ fn agent(
                 };
                 incoming.clear();
                 choices.clear();
-                result_until = None;
+                error_until = None;
                 bounds = Bounds::new(cursor);
             }
             for event in drag_rx.try_iter() {
@@ -885,22 +891,8 @@ fn agent(
                             continue;
                         }
                         trace.last = "File drop received.";
-                        let s = prefs.quick(target);
-                        total = if catalog::PACK.contains(&target) {
-                            1
-                        } else {
-                            paths.len()
-                        };
-                        cancel = Some(s.cancel.clone());
-                        done = 0;
-                        failed = false;
-                        result = View {
-                            dark: prefs.dark,
-                            accent: prefs.accent,
-                            hint: target.to_uppercase(),
-                            ..Default::default()
-                        };
-                        job = Some(quick::worker(paths, s, engines.clone()));
+                        overlay.hide(hwnd);
+                        job = Some(progress::Job::start(hwnd, paths, target, &prefs, &engines));
                     }
                 }
             }
@@ -939,45 +931,19 @@ fn agent(
                 incoming.clear();
                 choices.clear();
             }
-            if let Some(r) = &job {
-                loop {
-                    match r.try_recv() {
-                        Ok(Update::Frames(req)) => {
-                            waiting = true;
-                            notify(Notice::Frames(req));
-                        }
-                        Ok(Update::Need(req)) => {
-                            waiting = true;
-                            notify(Notice::Need(req));
-                        }
-                        Ok(Update::Item(o)) => {
-                            done += 1;
-                            failed |= o.failed();
-                            notify(Notice::Item(o))
-                        }
-                        Err(mpsc::TryRecvError::Empty) => break,
-                        other => {
-                            failed |= !matches!(other, Ok(Update::Done(Ok(()))));
-                            if let Ok(Update::Done(Err(e))) = other {
-                                notify(Notice::Problem(e))
-                            }
-                            result.caption = if failed { "Error" } else { "Done" }.into();
-                            result.progress = Some(100);
-                            if failed {
-                                result.hint = "See history".into();
-                            }
-                            result_until = Some(now + Duration::from_millis(1250));
-                            job = None;
-                            waiting = false;
-                            cancel = None;
-                            break;
-                        }
-                    }
+            if input.escape {
+                error_until = None;
+                if let Some(job) = &mut job {
+                    job.dismiss();
                 }
-                if job.is_some() {
-                    result.caption = format!("{done} / {total}");
-                    result.progress = Some((100 * done / total.max(1)) as u32);
+            }
+            if let Some(active) = &mut job
+                && active.poll(now, || overlay.hide(hwnd), &notify)
+            {
+                if active.report_error() {
+                    error_until = Some(now + Duration::from_millis(1250));
                 }
+                job = None;
             }
             let view = if trigger.center.is_some() {
                 let visible = side(&choices, trigger.page);
@@ -1003,10 +969,17 @@ fn agent(
                     },
                     progress: None,
                 })
-            } else if !waiting && (job.is_some() || result_until.is_some_and(|until| now < until)) {
-                Some(result.clone())
+            } else if error_until.is_some_and(|until| now < until) {
+                Some(View {
+                    dark: prefs.dark,
+                    accent: prefs.accent,
+                    caption: "Error".into(),
+                    hint: "See history".into(),
+                    progress: Some(100),
+                    ..Default::default()
+                })
             } else {
-                None
+                job.as_ref().and_then(|active| active.view(now))
             };
             let visible = view.is_some();
             if let Err(error) = overlay.update(hwnd, bounds, view, opened, now) {
@@ -1039,8 +1012,8 @@ fn agent(
                 MWMO_INPUTAVAILABLE,
             );
         }
-        if let Some(flag) = cancel {
-            flag.store(true, Ordering::Relaxed);
+        if let Some(active) = job {
+            active.cancel();
         }
         drop(cancel_area);
         drop(observer);
@@ -1130,6 +1103,10 @@ fn shell_drop_keeps_source_and_screen_position() -> anyhow::Result<()> {
     assert_eq!(format, "webp");
     let settings = Profile::default().quick(format);
     let updates = quick::worker(files, settings, Engines::default());
+    assert!(matches!(
+        updates.recv_timeout(Duration::from_secs(20))?,
+        Update::Started(1)
+    ));
     assert!(
         matches!(updates.recv_timeout(Duration::from_secs(20))?,Update::Item(o) if !o.failed())
     );
