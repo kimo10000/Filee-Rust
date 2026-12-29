@@ -13,7 +13,14 @@ import tomllib
 HERE = Path(__file__).resolve().parent
 ROOT = HERE if (HERE / "Cargo.toml").is_file() else HERE.parent
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-NAME = f"Rile-{VERSION}-Windows-x64-Setup"
+# v0.4.2 can only request the exact Setup.exe name. Give its updater the
+# delta for this transition. Later releases use explicit From-<version> names.
+BASE_VERSION = "0.4.2"
+BASE_SHA256 = "41adc1c8e343a1059ff2596a1da4acb9759d7a1ab13b4e6fd5224a8d2839bbe3"
+PREFIX = f"Rile-{VERSION}-Windows-x64"
+BRIDGE = (BASE_VERSION, VERSION) == ("0.4.2", "0.4.3")
+NAME = f"{PREFIX}-Full" if BRIDGE else f"{PREFIX}-Setup"
+PATCH_NAME = f"{PREFIX}-Setup" if BRIDGE else f"{PREFIX}-From-{BASE_VERSION}"
 OLD_ZIP_BYTES = 1_197_946_619
 
 
@@ -143,15 +150,23 @@ def build(catalog, dist):
     for exe in ("rile-desktop.exe", "rile.exe"):
         if not (folder / exe).is_file():
             raise RuntimeError(f"Missing {exe}")
-    env = dict(os.environ, RILE_VERSION=VERSION, RILE_PAYLOAD=str(folder), RILE_DIST=str(dist),
-               RILE_CLEANUP=str(catalog / "cleanup.iss"))
-    subprocess.run(["ISCC.exe", "/Q", HERE / "Rile.iss"], check=True, env=env)
-    installer = dist / f"{NAME}.exe"
+    installer = compile_setup(catalog, dist, NAME)
     size = installer.stat().st_size
-    print(f"Installer: {size:,} bytes. Smaller by {1 - size / OLD_ZIP_BYTES:.1%}.", flush=True)
+    print(f"Full installer: {size:,} bytes. Smaller by {1 - size / OLD_ZIP_BYTES:.1%}.", flush=True)
     if size > 16_000_000 or list(dist.glob("*.bin")):
-        raise RuntimeError("Expected one lightweight installer")
+        raise RuntimeError("Expected one lightweight full installer")
+
+
+def compile_setup(catalog, dist, name, delta=None):
+    env = dict(os.environ, RILE_VERSION=VERSION, RILE_PAYLOAD=str(catalog / "payload"),
+               RILE_DIST=str(dist), RILE_NAME=name, RILE_BASE=BASE_VERSION,
+               RILE_CLEANUP=str(catalog / "cleanup.iss"),
+               RILE_DELTA_FILES=str(delta / "files.iss") if delta else "",
+               RILE_DELTA_CODE=str(delta / "stage.iss") if delta else "")
+    subprocess.run(["ISCC.exe", "/Q", HERE / "Rile.iss"], check=True, env=env)
+    installer = dist / f"{name}.exe"
     installer.with_suffix(".exe.sha256").write_bytes(f"{sha256(installer)}  {installer.name}\n".encode())
+    return installer
 
 
 if __name__ == "__main__":

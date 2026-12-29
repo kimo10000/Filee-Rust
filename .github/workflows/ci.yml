@@ -6,7 +6,7 @@ jobs:
   build:
     if: >-
       !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.2 for Windows from run '))
+        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.3 for Windows from run '))
     env:
       # Favor small Windows updates while preserving every conversion feature.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && 's' || '2' }}
@@ -87,7 +87,7 @@ jobs:
     if: >-
       github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.2 for Windows')
+      startsWith(github.event.head_commit.message, 'Release Rile v0.4.3 for Windows')
     uses: ./.github/workflows/engines.yml
 
   package-setup:
@@ -111,12 +111,17 @@ jobs:
         run: |
           Copy-Item portable/rile.exe, portable/rile-desktop.exe catalog/payload/
           python packaging/build_setup.py catalog dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compare against the last published app and build a smaller verified patch
+        run: python packaging/build_delta.py catalog dist
       - uses: actions/upload-artifact@v4
         with:
           name: Rile-Setup
           compression-level: 0
           if-no-files-found: error
-          path: dist/Rile-0.4.2-Windows-x64-Setup.exe*
+          path: |
+            dist/Rile-*-Windows-x64-*.exe*
+            dist/update-report.json
 
   # A correction to the installer tests can recheck the previous main build
   # without changing the executable, pack hashes or the copy tested offline.
@@ -126,7 +131,7 @@ jobs:
       !cancelled() && github.event.repository.id == 1514474391 &&
       github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
-      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.2 for Windows from run '))
+      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.3 for Windows from run '))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -191,7 +196,7 @@ jobs:
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
-      - name: Install the exact EXE or upgrade from v0.4.1 with all engines present
+      - name: Verify full installation or incremental upgrade from v0.4.2 with all engines
         run: python packaging/verify_setup.py ${{ matrix.os == 'windows-2025' && '--upgrade' || '' }}
 
   publish-setup:
@@ -234,8 +239,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          exe=Rile-0.4.2-Windows-x64-Setup.exe
-          sha256sum --check "$exe.sha256"
+          full=$(PYTHONPATH=packaging python3 -c 'from build_setup import NAME; print(NAME + ".exe")')
+          patch=$(PYTHONPATH=packaging python3 -c 'from build_setup import PATCH_NAME; print(PATCH_NAME + ".exe")')
+          sha256sum --check "$full.sha256" "$patch.sha256"
           file portable/rile-desktop.exe | grep -E 'PE32.*GUI.*x86-64'
           for app in portable/rile{,-desktop}.exe; do
             objdump -p "$app" > imports.txt
@@ -245,9 +251,9 @@ jobs:
             fi
           done
           python3 packaging/release_notes.py > notes.md
-          gh release create v0.4.2 "$exe" \
+          gh release create v0.4.3 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.2" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.2 for Windows · Download and convert" \
+            --title "Rile v0.4.3 for Windows · Smaller updates" \
             --notes-file notes.md
 
   verify-downloads:
@@ -277,10 +283,11 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-update-test
-      - name: Verify the public download and click Update in a v0.4.1 installation
+      - name: Verify both public assets and perform a live incremental update
         run: |
-          $exe = "Rile-0.4.2-Windows-x64-Setup.exe"
-          $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.2/$exe"
-          curl.exe --fail --location --retry 4 --retry-all-errors --output $exe $url
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in (Get-ChildItem -File "Rile-*-Windows-x64-*.exe")) {
+            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.3/$($file.Name)"
+            curl.exe --fail --location --retry 4 --retry-all-errors --output $file.FullName $url
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           python packaging/verify_setup.py --live --upgrade

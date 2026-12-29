@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from build_setup import NAME, VERSION, sha256
+from build_setup import BASE_VERSION, NAME, PATCH_NAME, VERSION, sha256
 from reuse_packs import PACK_BASE, PACK_VERSION
 
 BASE = f"https://github.com/kimo10000/Rile/releases/download/v{VERSION}"
@@ -24,6 +24,17 @@ def link(asset, label):
 
 def main():
     setup = Path(f"{NAME}.exe")
+    patch = Path(f"{PATCH_NAME}.exe")
+    report = json.loads(Path("update-report.json").read_text(encoding="utf-8"))
+    if report["base"] != BASE_VERSION or report["version"] != VERSION:
+        raise RuntimeError("Invalid update pair")
+    for binary in ("rile.exe", "rile-desktop.exe"):
+        if report["target"][binary] != sha256(Path("portable") / binary):
+            raise RuntimeError(f"Wrong build in patch report: {binary}")
+    full_size = setup.stat().st_size
+    patch_size = patch.stat().st_size
+    if not 0 < patch_size < full_size:
+        raise RuntimeError("Invalid incremental update size")
     sources = Path(f"Sources-Rile-{PACK_VERSION}-Engines.zip")
     index = json.loads(Path("catalog/payload/engines/packs.json").read_text(encoding="utf-8"))
     packs = {key: Path("packs") / f"Rile-{PACK_VERSION}-{key}-x64.7z" for key in NAMES}
@@ -35,19 +46,26 @@ def main():
         if index[key] != {"bytes": path.stat().st_size, "sha256": sha256(path)}:
             raise RuntimeError(f"Invalid pack {key}")
     total = sum(item["bytes"] for item in index.values()) / 1e6
-    print("##", link(setup, "Download Rile Setup for Windows x64"))
+    print("##", link(setup, "Download Rile for Windows x64"))
     print(f"""
-**{setup.stat().st_size / 1e6:.1f} MB** for Windows 10 or 11, x64. The installer is unsigned.
+**Already on v{BASE_VERSION}?** Open **Home → Check for updates → Update & restart**. Rile downloads **{patch_size / 1e6:.2f} MB** for this update, saving **{1 - patch_size / full_size:.1%}** compared with the full installer. Your engines, settings and history stay in place.
 
-**Upgrading from v0.4.1** — Quit Rile from the tray and run Setup in the same folder. Keep the existing installation in place. Rile reuses your installed tools and the .7z files you saved.
+| Your PC | Download | Size |
+| --- | --- | ---: |
+| Rile v{BASE_VERSION} installed | {link(patch, 'Incremental update')} | {patch_size / 1e6:.2f} MB |
+| New install, other version or repair | {link(setup, 'Full installer')} | {full_size / 1e6:.2f} MB |
 
-### Download and continue
+Download one EXE. For manual installation, quit Rile from the tray and run the matching file in the same location. Both packages are unsigned and support Windows 10 and 11 x64.
 
-Choose a format as usual. If a tool is missing, Rile shows the name and download size. **Download & convert** installs only the required tools, then continues your conversion with the same settings and destination. **Cancel** leaves the original alone.
+### What changed
 
-### App updates
+- This update contains changes to {len(report['changed'])} app files. Rile uses your installed files to rebuild the new versions, checks them before replacing anything and leaves unchanged files alone.
+- If the installed files no longer match, the patch stops. Use the full installer to repair the app without uninstalling.
+- For future updates, Rile shows the savings when a smaller patch matches your version. If there is no matching patch, you see the full download size before deciding.
 
-Future stable releases appear in the tray and inside Rile. Choose **Update & restart** to install the app without downloading the engine packs again. In **Settings → General → Rile updates**, you can check manually or turn off automatic checks.
+### Download and convert
+
+Missing a tool? **Download & convert** installs only what the current conversion requires and resumes it automatically.
 
 ### Optional engines
 
@@ -66,6 +84,7 @@ The previous portable folder stays intact. If you enabled startup there, use **S
 
 ```text""")
     print(sha256(setup), setup.name, sep="  ")
+    print(sha256(patch), patch.name, sep="  ")
     for key, path in packs.items():
         print(index[key]["sha256"], path.name, sep="  ")
     print("```\n\n</details>")

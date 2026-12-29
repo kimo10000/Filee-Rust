@@ -1,7 +1,6 @@
 """Install and remove the published EXE on a disposable Windows Actions runner."""
 
 import ctypes
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,15 +9,14 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 import winreg
 
-from reuse_packs import PACK_VERSION, previous_installer
+from build_delta import QUIET, base_installer
+from build_setup import BASE_VERSION, NAME, PATCH_NAME, ROOT, VERSION, sha256
+from reuse_packs import PACK_VERSION
 
-ROOT = Path(__file__).resolve().parents[1]
-VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-SETUP = ROOT / f"Rile-{VERSION}-Windows-x64-Setup.exe"
-QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+SETUP = ROOT / f"{NAME}.exe"
+PATCH = ROOT / f"{PATCH_NAME}.exe"
 UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Kimo10000.Rile_is1"
 
 
@@ -128,16 +126,43 @@ def check_install(work, live, upgrade):
     dest = work / "Rile installed تحويل"
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Rile.lnk"
     require(registration() is None and not shortcut.exists(), "Expected a clean Windows account")
-    with SETUP.open("rb") as exe:
-        digest = hashlib.file_digest(exe, "sha256").hexdigest()
-    require(digest == SETUP.with_suffix(".exe.sha256").read_text().split()[0], "Wrong EXE digest")
-    print(f"Testing {SETUP.name} ({SETUP.stat().st_size:,} bytes), SHA-256 {digest}", flush=True)
+    report = json.loads((ROOT / "update-report.json").read_text(encoding="utf-8"))
+    require(report["base"] == BASE_VERSION and report["version"] == VERSION,
+            "Update report targets the wrong release")
+    require(PATCH.stat().st_size < SETUP.stat().st_size, "Patch is no smaller than Setup")
+    for exe in (PATCH, SETUP):
+        digest = sha256(exe)
+        require(digest == exe.with_suffix(".exe.sha256").read_text().split()[0], "Wrong EXE digest")
+        print(f"Testing {exe.name} ({exe.stat().st_size:,} bytes), SHA-256 {digest}", flush=True)
     log = work / "install.log"
+    mode = ["/RILEUPDATE=1", "/NOLAUNCH=1", "/NOCLOSEAPPLICATIONS"]
     if upgrade:
-        old = previous_installer(work)
+        old = base_installer(work)
         subprocess.run([old, *QUIET, f"/DIR={dest}"], timeout=240, check=True)
-        require(registration()["DisplayVersion"] == PACK_VERSION, "Wrong starting version")
+        require(registration()["DisplayVersion"] == BASE_VERSION, "Wrong starting version")
+        if not live:
+            # An incompatible source must fail before the first replacement.
+            victim = dest / "rile.exe"
+            saved = work / "original.exe"
+            victim.rename(saved)
+            try:
+                victim.write_bytes(b"invalid test base")
+                original = {name: sha256(dest / name) for name in report["target"]
+                            if (dest / name).is_file()}
+                rejected = subprocess.run([PATCH, *QUIET, *mode, f"/DIR={dest}", f"/LOG={log}"],
+                                          timeout=120)
+                require(rejected.returncode and registration()["DisplayVersion"] == BASE_VERSION,
+                        "The patch accepted a different base")
+                require(all(sha256(dest / name) == digest for name, digest in original.items()),
+                        "A failed update replaced installed files")
+                print("Damaged base rejected before any files were replaced.", flush=True)
+            finally:
+                saved.replace(victim)
         check_engines(dest, work, live)
+        unchanged = {}
+        for name in report["target"].keys() - report["changed"].keys():
+            stat = (dest / name).stat()
+            unchanged[name] = (stat.st_ino, stat.st_mtime_ns)
         before = snapshot(dest / "engines")
         require(before, "Upgrade must start with installed tools")
     try:
@@ -145,15 +170,26 @@ def check_install(work, live, upgrade):
             host = dest / "upgrade-test.exe"
             shutil.copy2(ROOT / "engine-test.exe", host)
             subprocess.run([host, "hosted_install_public_update", "--nocapture"],
-                           timeout=420, check=True, env=dict(os.environ, RILE_TEST_UPGRADE="yes"))
+                           timeout=420, check=True, env=dict(os.environ, RILE_TEST_UPGRADE="yes",
+                                                         RILE_TEST_BASE=BASE_VERSION,
+                                                         RILE_TEST_PATCH_SHA256=sha256(PATCH)))
             host.unlink()
         else:
-            mode = ["/RILEUPDATE=1", "/NOLAUNCH=1", "/NOCLOSEAPPLICATIONS"] if upgrade else []
-            subprocess.run([SETUP, *QUIET, *mode, f"/DIR={dest}", f"/LOG={log}"], timeout=780, check=True)
+            command = [PATCH, *QUIET, *mode] if upgrade else [SETUP, *QUIET]
+            subprocess.run([*command, f"/DIR={dest}", f"/LOG={log}"], timeout=780, check=True)
     except Exception:
         if log.is_file():
             print(log.read_text(encoding="utf-8", errors="replace")[-2400:])
         raise
+    for name, expected in report["target"].items():
+        require(sha256(dest / name) == expected, f"Wrong installed content: {name}")
+    print(f"All {len(report['target'])} application files match the full build.", flush=True)
+    if upgrade:
+        for name, signature in unchanged.items():
+            stat = (dest / name).stat()
+            require((stat.st_ino, stat.st_mtime_ns) == signature, f"Unnecessary write: {name}")
+        print(f"Retained {len(unchanged)} unchanged application files. "
+              f"Updated only {report['changed']}.", flush=True)
     app = dest / "rile-desktop.exe"
     reg = registration()
     require(reg and reg["DisplayVersion"] == VERSION, "Missing Windows uninstall entry")
@@ -180,7 +216,7 @@ def check_install(work, live, upgrade):
                    env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
     if upgrade:
         require(before == snapshot(dest / "engines"), "Upgrade rewrote installed engine files")
-        print(f"Upgraded {PACK_VERSION} to {VERSION}. All {len(before)} engine files unchanged.", flush=True)
+        print(f"Upgraded {BASE_VERSION} to {VERSION}. All {len(before)} engine files unchanged.", flush=True)
     else:
         check_engines(dest, work, live)
     subprocess.run([sys.executable, ROOT / "packaging/check_windows.py", dest], check=True,

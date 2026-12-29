@@ -2,13 +2,13 @@
 
 Convert files on your PC from the Windows tray, the batch editor or the command line. Hold **Ctrl** while dragging a file, then release over the format you want.
 
-**[Download Rile v0.4.2 for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe)** · [Updating Rile](#updating-rile) · [Optional engines](#optional-conversion-tools) · [CLI examples](#cli-examples) · [Video demo](assets/demo/rile-demo.mp4?raw=1)
+**[Download Rile v0.4.3 for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.3/Rile-0.4.3-Windows-x64-Full.exe)** · [Updating Rile](#updating-rile) · [Optional engines](#optional-conversion-tools) · [CLI examples](#cli-examples) · [Video demo](assets/demo/rile-demo.mp4?raw=1)
 
-### New in v0.4.2
+### New in v0.4.3
 
-**Choose a format first.** For example, drop a video on **MP3**. If FFmpeg is missing, Rile shows its download size and asks for permission. Choose **Download & convert** to install FFmpeg and finish the same job. Your source, output folder and conversion settings stay the same. The next MP3 conversion works offline.
+**Smaller updates.** Already on v0.4.2? Choose **Home → Check for updates → Update & restart**. Rile downloads the changes to the app and reuses the files already on your PC. Your conversion engines stay installed.
 
-**Keep your tools when updating.** Install v0.4.2 over v0.4.1 once. Future releases appear in Rile with an **Update & restart** button. The app update excludes the seven optional engine packs.
+**Download & convert** still lets you start a conversion without setting up engines first. For example, drop a video on **MP3**. If FFmpeg is missing, Rile asks before downloading it, then finishes the job using the same settings and output folder.
 
 <a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
@@ -46,7 +46,7 @@ Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Your 
 
 ## Start Rile
 
-**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.2-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
+**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.3-Windows-x64-Full.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.3/Rile-0.4.3-Windows-x64-Full.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
 
 - Open Rile from the last page of Setup. [Built-in conversions](#built-in-conversions) work immediately offline. You can wait for a prompt or open **Engines** to add tools ahead of time.
 - Launch **Rile** from the **Start menu** to open Home. Its tray icon appears beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Running `rile-desktop.exe` directly without arguments starts quietly in the tray. The shortcut uses `--home` to open or restore the app.
@@ -59,15 +59,24 @@ Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Your 
 
 ## Updating Rile
 
-**Coming from v0.4.1** — Choose **Quit Rile** in the tray, then run [the v0.4.2 installer](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe) in the same location. Keep the current installation in place. Uninstalling removes the installed engines. The v0.4.1 installer predates the update button.
+Rile checks GitHub for stable releases at startup and every six hours. Click the tray notification or **Update available** in Home. You can also check manually under **Settings → General → Rile updates**.
 
-**From v0.4.2 onward**
+1. Finish active conversions and clear the batch list.
+2. Review the download size and choose **Update & restart**. Rile verifies the download, closes, installs the changes in the same folder and reopens.
+3. Keep using your installed engines, preferences and saved history. No engine downloads are part of the app update.
 
-1. Rile checks for a newer stable Windows release when it starts and every six hours while running. Click the tray notification or **Update available** in Rile. You can also use **Home → Check for updates** or **Settings → General → Rile updates**.
-2. Review the version, release notes and download size. Finish pending conversions and clear the batch list before choosing **Update & restart**.
-3. Rile downloads the app installer, verifies its size and SHA-256 against the official GitHub release, then closes, installs in place and reopens. Your engines, settings and saved history stay where they are.
+**Which file do I need?**
 
-To disable automatic checks, open **Rile updates** and clear **Check GitHub automatically every six hours**. **Check now** still works. If you are offline, keep using the installed tools and check again later. The update is a compressed app installer. Engine downloads are separate.
+| Current installation | How to install v0.4.3 |
+| --- | --- |
+| v0.4.2 | Use the update button. For an offline upgrade, quit Rile and run the [incremental update](https://github.com/kimo10000/Rile/releases/download/v0.4.3/Rile-0.4.3-Windows-x64-Setup.exe). |
+| v0.4.1 or earlier, a new PC, or a damaged installation | Quit any running copy and use the [full installer](https://github.com/kimo10000/Rile/releases/download/v0.4.3/Rile-0.4.3-Windows-x64-Full.exe). Install over an existing Setup installation to keep its engines. |
+
+**Download only one EXE.** The v0.4.2 updater looks for the exact name ending in `-Setup.exe`, so that file is the small update for this release. The file ending in `-Full.exe` works by itself for new installations and repairs.
+
+An incremental update skips identical files and sends binary differences for large changed files. Setup checks the original files and rebuilds the new files in a temporary folder. If their SHA-256 hashes do not match the release, the update stops before replacing anything. Use the full installer for repairs. Uninstalling first removes your installed engines.
+
+Starting with v0.4.3, Rile shows how much you save when a smaller patch matches your installed version. If no compatible patch is available, the update window shows the full download size for approval. You can disable automatic checks by clearing **Check GitHub automatically every six hours**. **Check now** still works.
 
 ### Personalize Rile
 
@@ -176,7 +185,7 @@ When a conversion requires a missing engine, Rile shows the file or batch, outpu
 
 Open **Engines** from Home. Each missing tool has a size and a **Download** button. Rile verifies the size and SHA-256 against the list installed by Setup, then installs the tool in its own directory. No separate installers or PATH changes are needed. **Ready** means the tool is available offline. The tray, Home and running watch folders pick up the new tool automatically. **Cancel** stops the current download and any remaining queue, keeping completed tools.
 
-**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.2 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in both versions.
+**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.3 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in v0.4.1 through v0.4.3.
 
 The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. See the [engine source archive](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Sources-Rile-0.4.1-Engines.zip), [packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
 
@@ -212,7 +221,9 @@ Use a normal default-feature build for the desktop app. The no-default-features 
 
 The Windows release uses [Inno Setup](https://jrsoftware.org/isinfo.php). Its solid LZMA2 archive contains both Rile executables, the engine index and license notices. Staging omits unrelated command-line tools, interactive editing resources, grammar checks, spelling suggestions and most toolbar themes. Seven separate engine packs keep the document filters, fonts, hyphenation files and both OCR models with the relevant tool. Setup requests NTFS compression for installed files where supported.
 
-The release workflow verifies the installer checksum and runs the exact EXE on Windows Server 2022 and 2025. It checks Start menu and uninstall registration, tray launch, relaunch and exit, then tests a built-in conversion, rejects a corrupted pack, installs each optional pack and runs conversions through all seven tools with only Windows system directories on PATH. It uninstalls and verifies that unrelated files stay in place. After publication it downloads the public installer and all seven packs, then exercises the update button using a test host in a real v0.4.1 installation. The installer is built on a Windows x64 host with Python 3.11 or later, 7-Zip, Windows SDK tools and Inno Setup 6. The upgrade test begins with v0.4.1 and all seven engines installed, compares engine file identities and timestamps after the update, and checks conversions again. See [the workflow](.github/workflows/ci.yml) for the complete build.
+The [release workflow](.github/workflows/ci.yml) uses Windows x64, Python 3.11 or later, the Windows SDK, 7-Zip and Inno Setup with SHA-256 file verification. These tools run on the build machine. The [delta builder](packaging/build_delta.py) compares the staged payload with a clean installation of the pinned previous release. It uses Windows MSDelta to reconstruct and verify each changed binary before packaging. A release must pass a clean installation and an upgrade test. The upgrade checks the final contents against the full build, rejects a damaged base and verifies that unchanged application files and engine files keep their identities and timestamps. The public download test drives the update button in a test host inside an actual v0.4.2 installation.
+
+For a new release, pin the previous **full** installer version and SHA-256 in [build_setup.py](packaging/build_setup.py) and update the release version in Cargo and the workflow. Subsequent patches follow the filename `Rile-<target>-Windows-x64-From-<base>.exe`. The complete installer returns to `Rile-<target>-Windows-x64-Setup.exe`. Rile selects only a smaller patch with an exact version match and a verified GitHub release asset.
 
 The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests launch the standalone executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a canceled OLE drag outside the wheel and a successful JPEG conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 
