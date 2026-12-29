@@ -19,7 +19,7 @@ pub(super) fn choices(files: &[PathBuf], engines: &Engines, prefs: &Profile) -> 
     let mut kinds = files.iter().map(|p| detect(p)).collect::<Vec<_>>();
     kinds.sort_unstable();
     kinds.dedup();
-    let mut options = engines.choices(&kinds);
+    let mut options = engines.selectable(&kinds, crate::packs::enabled());
     if kinds.len() == 1
         && let Some(k) = catalog::PIXELS.iter().find(|k| **k == kinds[0])
     {
@@ -196,6 +196,9 @@ pub(super) fn worker(files: Vec<PathBuf>, s: Settings, engines: Engines) -> Rece
         let run = || -> anyhow::Result<()> {
             let paths = batch::expand(&files, true, &s)?;
             anyhow::ensure!(!paths.is_empty(), "No matching files");
+            let engines = engines::ask(&paths, &s, &engines, |request| {
+                let _ = tx.send(Update::Need(request));
+            })?;
             batch::run(&paths, &s, &engines, |_, out| {
                 let _ = tx.send(Update::Item(out.clone()));
             })?;

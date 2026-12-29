@@ -1,6 +1,6 @@
 [package]
 name = "rile"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "MIT"
 description = "Local file converter with a Windows system tray, desktop editor and CLI"

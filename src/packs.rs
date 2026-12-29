@@ -1,7 +1,7 @@
 //! Optional first-party release packs. The offline setup contains the trusted
-//! sizes and hashes. No network request is made during discovery or startup.
+//! sizes and hashes. Only an explicit request downloads engine files.
 #[cfg(windows)]
-mod http;
+pub(crate) mod http;
 
 use crate::{Settings, archive, catalog};
 use anyhow::{Context, Result, ensure};
@@ -62,14 +62,36 @@ pub fn index() -> Result<Index> {
     Ok(packs)
 }
 
+// The seven engine builds are unchanged since 0.4.1. Keep the same
+// immutable assets across app updates, including offline imports.
+pub const PACK_VERSION: &str = "0.4.1";
+
+pub fn enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(windows) && *ENABLED.get_or_init(|| index().is_ok())
+}
+
+pub fn missing(paths: &[PathBuf], to: &str, engines: &catalog::Engines) -> Vec<&'static str> {
+    let mut needed = Vec::new();
+    for file in paths {
+        if let Err(name) = catalog::route(&catalog::detect(file), to, engines)
+            && let Some(&(id, _)) = catalog::PORTABLE.iter().find(|(key, _)| *key == name)
+            && !needed.contains(&id)
+        {
+            needed.push(id);
+        }
+    }
+    needed
+}
+
 pub fn filename(id: &str) -> String {
-    format!("Rile-{}-{id}-x64.7z", env!("CARGO_PKG_VERSION"))
+    format!("Rile-{PACK_VERSION}-{id}-x64.7z")
 }
 
 fn asset(id: &str) -> String {
     format!(
         "/kimo10000/Rile/releases/download/v{}/{}",
-        env!("CARGO_PKG_VERSION"),
+        PACK_VERSION,
         filename(id)
     )
 }

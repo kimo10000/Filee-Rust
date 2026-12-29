@@ -78,6 +78,13 @@ impl Desktop {
             }
             ui.separator();
         }
+        #[cfg(windows)]
+        if crate::packs::enabled() {
+            if ui.button("Rile updates").clicked() {
+                self.modal = Some(Dialog::Updates);
+            }
+            ui.separator();
+        }
         heading(ui, "File drops");
         let available = self.can_gesture();
         let hint = if cfg!(target_os = "macos") {

@@ -1,0 +1,30 @@
+{
+  "calibre": {
+    "bytes": 219546204,
+    "sha256": "4140a9ab4fa088367f96207f4fdfc57c4eb7a7a5fe66d0013af1b82693a3d3e4"
+  },
+  "ffmpeg": {
+    "bytes": 63484887,
+    "sha256": "c2bf49a9ef08a58140ecbbf37a06f6485f2c54d3e63ae5a97d4fd33cb4cb08f8"
+  },
+  "libreoffice": {
+    "bytes": 188473050,
+    "sha256": "5b0627fbd91dbe2c398302d75ab43e82edc5f3c1c32c1fb764f75d2a3d379c1d"
+  },
+  "magick": {
+    "bytes": 10408345,
+    "sha256": "17d7dddf737e163bd06c0162df6b7b85f326e8467a08f3885c8e010655cbf8af"
+  },
+  "pandoc": {
+    "bytes": 27823703,
+    "sha256": "a7e6c66f58db93e1c270d451bb99e18ce181120a0a29f65910cd5756a9902ab5"
+  },
+  "pdftotext": {
+    "bytes": 22620703,
+    "sha256": "e9099159dcfe0135020655f1f65a57b963281db77787fa254dd06805b647745e"
+  },
+  "tesseract": {
+    "bytes": 22361103,
+    "sha256": "e02d851a14bf000deb6b52c0d7edba05614d97054ed32f6fc77d6abdc539067f"
+  }
+}

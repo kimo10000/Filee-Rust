@@ -103,7 +103,6 @@ def stage_packs(engines, out):
     if (payload / "rile.ico").read_bytes()[:4] != b"\x00\x00\x01\x00":
         raise RuntimeError("Invalid Rile icon")
     index = {}
-    cleanup = []
     for key, folder in TOOLS.items():
         archive = packs / f"Rile-{VERSION}-{key}-x64.7z"
         # LZMA2 without executable filters works with the same bounded
@@ -113,6 +112,14 @@ def stage_packs(engines, out):
                        cwd=engines, check=True)
         index[key] = dict(bytes=archive.stat().st_size, sha256=sha256(archive))
         print("Pack", key, index[key], flush=True)
+    write_cleanup(engines, catalog)
+    (metadata / "packs.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    print("All packs combined:", sum(pack["bytes"] for pack in index.values()), flush=True)
+
+
+def write_cleanup(engines, catalog):
+    cleanup = []
+    for folder in TOOLS.values():
         # Exact filenames only. Never recursively delete a folder that
         # might contain unrelated files added by the user.
         directory = engines / folder
@@ -121,9 +128,7 @@ def stage_packs(engines, out):
             relative = str(path.relative_to(engines)).replace("{", "{{")
             kind = "dirifempty" if path.is_dir() else "files"
             cleanup.append(f'Type: {kind}; Name: "{{app}}\\engines\\{relative}"')
-    (metadata / "packs.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
     (catalog / "cleanup.iss").write_text("\n".join(cleanup) + "\n", encoding="utf-8-sig")
-    print("All packs combined:", sum(pack["bytes"] for pack in index.values()), flush=True)
 
 
 def build(catalog, dist):
@@ -144,7 +149,7 @@ def build(catalog, dist):
     installer = dist / f"{NAME}.exe"
     size = installer.stat().st_size
     print(f"Installer: {size:,} bytes. Smaller by {1 - size / OLD_ZIP_BYTES:.1%}.", flush=True)
-    if size > 50_000_000 or list(dist.glob("*.bin")):
+    if size > 16_000_000 or list(dist.glob("*.bin")):
         raise RuntimeError("Expected one lightweight installer")
     installer.with_suffix(".exe.sha256").write_bytes(f"{sha256(installer)}  {installer.name}\n".encode())
 

@@ -298,6 +298,34 @@ fn list_formats(format: Option<String>, engines: &Engines, as_json: bool) -> Res
     }
     Ok(())
 }
+#[cfg(all(windows, feature = "desktop"))]
+fn confirm_tools(files: &[PathBuf], cfg: &Settings, engines: Engines) -> Result<Engines> {
+    use rile::packs;
+    use std::io::{self, IsTerminal, Write};
+    let needed = packs::missing(files, &cfg.target, &engines);
+    if needed.is_empty() || !io::stdin().is_terminal() || !packs::enabled() {
+        return Ok(engines);
+    }
+    let index = packs::index()?;
+    let bytes: u64 = needed.iter().map(|id| index[*id].bytes).sum();
+    eprint!(
+        "Download {} ({:.1} MB) and continue conversion? [y/N] ",
+        needed.join(", "),
+        bytes as f64 / 1_000_000.
+    );
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    ensure!(
+        matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"),
+        "Conversion canceled"
+    );
+    for id in needed {
+        packs::install(id, None, cfg.cancel.clone(), |_| {})?;
+    }
+    Ok(Engines::discover())
+}
+
 fn execute(cli: Cli) -> Result<u8> {
     let (machine, quiet) = (cli.json, cli.quiet);
     let engines = Engines::discover();
@@ -395,6 +423,12 @@ fn execute(cli: Cli) -> Result<u8> {
                 }
                 return Ok(3);
             }
+            #[cfg(all(windows, feature = "desktop"))]
+            let engines = if machine || quiet {
+                engines
+            } else {
+                confirm_tools(&files, &cfg, engines)?
+            };
             let results = batch::run(&files, &cfg, &engines, |_, o| {
                 report(o, machine, quiet, false)
             })?;

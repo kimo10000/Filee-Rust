@@ -8,6 +8,9 @@ impl Desktop {
             Dialog::History => "Recent conversions",
             Dialog::Formats => "Output format",
             Dialog::Engines => "Local engines",
+            Dialog::Required => "Download required tools",
+            #[cfg(windows)]
+            Dialog::Updates => "Rile updates",
             Dialog::Options => "Conversion options",
             Dialog::General => "Settings",
             Dialog::Presets => "Presets",
@@ -134,6 +137,9 @@ impl Desktop {
                     }
                 }
                 Dialog::Engines => self.engine_panel(ui, t),
+                Dialog::Required => self.required_panel(ui, t),
+                #[cfg(windows)]
+                Dialog::Updates => self.update_panel(ui, t),
                 Dialog::Options => {
                     ScrollArea::vertical()
                         .id_salt("settings-scroll")
@@ -258,6 +264,9 @@ impl Desktop {
             }
         });
         if close || resp.should_close() {
+            if dialog == Dialog::Required && self.modal == Some(Dialog::Required) {
+                self.cancel_request();
+            }
             self.modal = None;
             self.save_profile();
         }

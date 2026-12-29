@@ -48,7 +48,8 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{userprograms}\Rile"; Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; IconFilename: "{app}\rile.ico"; Comment: "Convert files offline with Rile"
 
 [Run]
-Filename: "{app}\rile-desktop.exe"; Parameters: "--engines"; Description: "Open Rile and choose optional engines"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; Description: "Open Rile"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; Flags: nowait; Check: RestartAfterUpdate
 
 [UninstallDelete]
 #include GetEnv("RILE_CLEANUP")
@@ -57,8 +58,22 @@ Filename: "{app}\rile-desktop.exe"; Parameters: "--engines"; Description: "Open 
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function RestartAfterUpdate(): Boolean;
 begin
+  Result := WizardSilent and (ExpandConstant('{param:RILEUPDATE|0}') = '1') and
+            (ExpandConstant('{param:NOLAUNCH|0}') <> '1');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempt: Integer;
+begin
+  if ExpandConstant('{param:RILEUPDATE|0}') = '1' then
+    for Attempt := 1 to 150 do begin
+      if FindWindowByClassName('Rile.QuickDrop') = 0 then
+        break;
+      Sleep(100);
+    end;
   Result := '';
   if FindWindowByClassName('Rile.QuickDrop') <> 0 then
     Result := 'Rile is running. Finish any conversions, right-click its tray icon, choose Quit Rile, then retry.'

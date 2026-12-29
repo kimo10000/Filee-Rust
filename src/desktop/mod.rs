@@ -12,6 +12,8 @@ mod quick;
 #[cfg(windows)]
 mod startup;
 mod state;
+#[cfg(windows)]
+mod updates;
 use crate::profile::{self, Profile};
 use state::{Background, Notice};
 
@@ -37,6 +39,9 @@ use std::{
 enum Dialog {
     History,
     Engines,
+    Required,
+    #[cfg(windows)]
+    Updates,
     Options,
     Formats,
     General,
@@ -46,6 +51,7 @@ enum Dialog {
     Crop,
 }
 enum Update {
+    Need(engines::Request),
     Item(Outcome),
     Done(Result<(), String>),
 }
@@ -70,6 +76,8 @@ struct Desktop {
     prefs: Profile,
     background: Background,
     downloads: engines::Downloads,
+    #[cfg(windows)]
+    updates: updates::Updates,
     home: bool,
     picker: Option<Pos2>,
     quick_job: bool,
@@ -274,6 +282,8 @@ impl Desktop {
             prefs: Profile::default(),
             background: Background::default(),
             downloads: engines::Downloads::default(),
+            #[cfg(windows)]
+            updates: Default::default(),
             home: inputs.is_empty(),
             picker: None,
             quick_job: false,
@@ -405,6 +415,7 @@ impl Desktop {
             let mut done = None;
             loop {
                 match rx.try_recv() {
+                    Ok(Update::Need(req)) => self.downloads.requests.push_back(req),
                     Ok(Update::Item(item)) => {
                         self.history.insert(0, item.clone());
                         self.history.truncate(60);
@@ -474,6 +485,10 @@ impl Desktop {
             t.accent,
             true,
         );
+        #[cfg(windows)]
+        if self.updates.available() {
+            self.update_link(ui, box_at(r.left() + 211., y - 17., 176., 34.), t);
+        }
         let x = r.right() - 28.;
         if button(
             ui,
@@ -690,6 +705,9 @@ impl Desktop {
     fn draw(&mut self, ctx: &Context) {
         self.poll_downloads();
         self.poll(ctx);
+        self.advance_requests();
+        #[cfg(windows)]
+        self.poll_updates(ctx);
         #[cfg(windows)]
         if self.modal != Some(Dialog::General)
             || ctx.input(|i| i.events.contains(&Event::WindowFocused(true)))

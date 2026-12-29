@@ -6,11 +6,16 @@ use std::{
 };
 
 pub(super) enum Notice {
+    Need(engines::Request),
     Item(Outcome),
     Problem(String),
     Stopped(PathBuf),
     #[cfg(windows)]
     Tray(gesture::Health),
+    #[cfg(windows)]
+    Available(updates::Upgrade),
+    #[cfg(windows)]
+    ShowUpdate,
     #[cfg(windows)]
     Input(gesture::Trace),
     #[cfg(windows)]
@@ -105,6 +110,14 @@ impl Desktop {
             };
             match event {
                 Notice::Open(quit) => return Ok(!quit),
+                Notice::Need(req) => {
+                    self.downloads.requests.push_back(req);
+                    return Ok(true);
+                }
+                Notice::ShowUpdate => {
+                    self.modal = Some(Dialog::Updates);
+                    return Ok(true);
+                }
                 Notice::Settings => {
                     self.modal = Some(Dialog::General);
                     return Ok(true);
@@ -182,7 +195,7 @@ impl Desktop {
                 move_originals: false,
                 settle: Duration::from_secs(2),
             };
-            let run = watch::run(
+            let run = watch::run_with_prompt(
                 &w,
                 &s,
                 &engines,
@@ -192,6 +205,18 @@ impl Desktop {
                     if let Some(ctx) = wake.get() {
                         ctx.request_repaint();
                     }
+                },
+                |path, settings, tools| {
+                    if !crate::packs::enabled() {
+                        return None;
+                    }
+                    engines::ask(&[path.to_owned()], settings, tools, |req| {
+                        let _ = tx.send(Notice::Need(req));
+                        if let Some(ctx) = wake.get() {
+                            ctx.request_repaint();
+                        }
+                    })
+                    .ok()
                 },
             );
             if let Err(e) = run {
@@ -219,6 +244,14 @@ impl Desktop {
     fn handle_notice(&mut self, event: Notice, _view: Option<&Context>) -> bool {
         let mut changed = false;
         match event {
+            Notice::Need(req) => {
+                self.downloads.requests.push_back(req);
+                if let Some(ctx) = _view {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+            }
             Notice::Item(o) => {
                 if !self.busy() {
                     self.status = if let Some(e) = &o.error {
@@ -235,6 +268,15 @@ impl Desktop {
             Notice::Problem(msg) => self.problem(msg),
             Notice::Stopped(root) => {
                 self.background.running.remove(&root);
+            }
+            #[cfg(windows)]
+            Notice::Available(build) => self.updates.announce(build),
+            #[cfg(windows)]
+            Notice::ShowUpdate => {
+                if let Some(ctx) = _view {
+                    self.show_home(ctx);
+                }
+                self.modal = Some(Dialog::Updates);
             }
             #[cfg(windows)]
             Notice::Input(trace) => {

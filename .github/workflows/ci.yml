@@ -6,8 +6,10 @@ jobs:
   build:
     if: >-
       !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.1 for Windows from run '))
+        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.2 for Windows from run '))
     env:
+      # Favor small Windows updates while preserving every conversion feature.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && 's' || '2' }}
       # The installed GUI must not depend on a separate Visual C++ redistributable.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
     strategy:
@@ -24,6 +26,28 @@ jobs:
       - run: cargo +stable test --locked --release
       - run: cargo +stable build --locked --release
       - run: cargo +stable check --locked --no-default-features
+      - name: Exercise the prompt with a single real pack on Windows
+        if: runner.os == 'Windows'
+        env:
+          RILE_TEST_PROMPT: 'yes'
+        run: |
+          $messages = cargo +stable test --locked --release --lib --no-run --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'rile' -and $_.executable -and $_.profile.test }
+          if (@($tests).Count -ne 1) { throw "Missing engine test executable" }
+          New-Item -ItemType Directory -Path isolated/engines -Force
+          Copy-Item packaging/ENGINES.txt, packaging/packs.json isolated/engines/
+          Copy-Item -LiteralPath $tests.executable -Destination isolated/engine-test.exe
+          & ./isolated/engine-test.exe hosted_download_prompt_and_resume --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: Rile-update-test
+          path: isolated/engine-test.exe
+          if-no-files-found: error
+          retention-days: 3
       - name: Collect Windows tray test runner
         if: runner.os == 'Windows'
         shell: pwsh
@@ -63,7 +87,7 @@ jobs:
     if: >-
       github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.1 for Windows')
+      startsWith(github.event.head_commit.message, 'Release Rile v0.4.2 for Windows')
     uses: ./.github/workflows/engines.yml
 
   package-setup:
@@ -92,7 +116,7 @@ jobs:
           name: Rile-Setup
           compression-level: 0
           if-no-files-found: error
-          path: dist/Rile-0.4.1-Windows-x64-Setup.exe*
+          path: dist/Rile-0.4.2-Windows-x64-Setup.exe*
 
   # A correction to the installer tests can recheck the previous main build
   # without changing the executable, pack hashes or the copy tested offline.
@@ -102,7 +126,7 @@ jobs:
       !cancelled() && github.event.repository.id == 1514474391 &&
       github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
-      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.1 for Windows from run '))
+      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.2 for Windows from run '))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -167,8 +191,8 @@ jobs:
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
-      - name: Install the exact EXE, add packs one at a time, convert and uninstall
-        run: python packaging/verify_setup.py
+      - name: Install the exact EXE or upgrade from v0.4.1 with all engines present
+        run: python packaging/verify_setup.py ${{ matrix.os == 'windows-2025' && '--upgrade' || '' }}
 
   publish-setup:
     needs: [release-inputs, verify-setup]
@@ -186,11 +210,6 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-Setup
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-engine-source
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -215,11 +234,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          exe=Rile-0.4.1-Windows-x64-Setup.exe
-          sources=Sources-Rile-0.4.1-Engines.zip
+          exe=Rile-0.4.2-Windows-x64-Setup.exe
           sha256sum --check "$exe.sha256"
-          mv engine-sources.zip "$sources"
-          unzip -tq "$sources"
           file portable/rile-desktop.exe | grep -E 'PE32.*GUI.*x86-64'
           for app in portable/rile{,-desktop}.exe; do
             objdump -p "$app" > imports.txt
@@ -229,9 +245,9 @@ jobs:
             fi
           done
           python3 packaging/release_notes.py > notes.md
-          gh release create v0.4.1 "$exe" packs/*.7z "$sources" \
+          gh release create v0.4.2 "$exe" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.1 for Windows · Optional engines" \
+            --title "Rile v0.4.2 for Windows · Download and convert" \
             --notes-file notes.md
 
   verify-downloads:
@@ -256,10 +272,15 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-tray-test
-      - name: Fetch the public installer and verify all seven in-app downloads
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
+          name: Rile-update-test
+      - name: Verify the public download and click Update in a v0.4.1 installation
         run: |
-          $exe = "Rile-0.4.1-Windows-x64-Setup.exe"
-          $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.1/$exe"
+          $exe = "Rile-0.4.2-Windows-x64-Setup.exe"
+          $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.2/$exe"
           curl.exe --fail --location --retry 4 --retry-all-errors --output $exe $url
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python packaging/verify_setup.py --live
+          python packaging/verify_setup.py --live --upgrade

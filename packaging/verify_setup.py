@@ -5,12 +5,15 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
 import winreg
+
+from reuse_packs import PACK_VERSION, previous_installer
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
@@ -107,14 +110,21 @@ def check_engines(dest, work, live):
                     raise RuntimeError(f"Cannot download {key}")
                 time.sleep(10)
         else:
-            pack = ROOT / "packs" / f"Rile-{VERSION}-{key}-x64.7z"
+            pack = ROOT / "packs" / f"Rile-{PACK_VERSION}-{key}-x64.7z"
             run("install-engine", key, "--from", pack)
         verify(ids[:n + 1])
         print(f"Verified {'public download' if live else 'offline pack'}: {key}", flush=True)
     sizes(dest)
 
 
-def check_install(work, live):
+def snapshot(folder):
+    # File identity and timestamps detect replacements even with identical bytes.
+    return {str(f.relative_to(folder)): (s.st_ino, s.st_size, s.st_mtime_ns)
+            for f in folder.rglob("*") if f.is_file() and len(f.relative_to(folder).parts) > 1
+            and f.relative_to(folder).parts[0] != "licenses" and (s := f.stat())}
+
+
+def check_install(work, live, upgrade):
     dest = work / "Rile installed تحويل"
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Rile.lnk"
     require(registration() is None and not shortcut.exists(), "Expected a clean Windows account")
@@ -123,8 +133,23 @@ def check_install(work, live):
     require(digest == SETUP.with_suffix(".exe.sha256").read_text().split()[0], "Wrong EXE digest")
     print(f"Testing {SETUP.name} ({SETUP.stat().st_size:,} bytes), SHA-256 {digest}", flush=True)
     log = work / "install.log"
+    if upgrade:
+        old = previous_installer(work)
+        subprocess.run([old, *QUIET, f"/DIR={dest}"], timeout=240, check=True)
+        require(registration()["DisplayVersion"] == PACK_VERSION, "Wrong starting version")
+        check_engines(dest, work, live)
+        before = snapshot(dest / "engines")
+        require(before, "Upgrade must start with installed tools")
     try:
-        subprocess.run([SETUP, *QUIET, f"/DIR={dest}", f"/LOG={log}"], timeout=780, check=True)
+        if upgrade and live:
+            host = dest / "upgrade-test.exe"
+            shutil.copy2(ROOT / "engine-test.exe", host)
+            subprocess.run([host, "hosted_install_public_update", "--nocapture"],
+                           timeout=420, check=True, env=dict(os.environ, RILE_TEST_UPGRADE="yes"))
+            host.unlink()
+        else:
+            mode = ["/RILEUPDATE=1", "/NOLAUNCH=1", "/NOCLOSEAPPLICATIONS"] if upgrade else []
+            subprocess.run([SETUP, *QUIET, *mode, f"/DIR={dest}", f"/LOG={log}"], timeout=780, check=True)
     except Exception:
         if log.is_file():
             print(log.read_text(encoding="utf-8", errors="replace")[-2400:])
@@ -153,7 +178,11 @@ def check_install(work, live):
     require(VERSION.encode() in version, f"Wrong CLI version {version!r}")
     subprocess.run([ROOT / "tray-test.exe", "--nocapture"], check=True, timeout=90,
                    env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
-    check_engines(dest, work, live)
+    if upgrade:
+        require(before == snapshot(dest / "engines"), "Upgrade rewrote installed engine files")
+        print(f"Upgraded {PACK_VERSION} to {VERSION}. All {len(before)} engine files unchanged.", flush=True)
+    else:
+        check_engines(dest, work, live)
     subprocess.run([sys.executable, ROOT / "packaging/check_windows.py", dest], check=True,
                    timeout=900)
     # Uninstall must leave unrelated files alone, including files added after setup.
@@ -176,4 +205,4 @@ if __name__ == "__main__":
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("GITHUB_ACTIONS") == "true", "Use a disposable Actions runner")
     with tempfile.TemporaryDirectory(prefix="Rile test ", ignore_cleanup_errors=True) as scratch:
-        check_install(Path(scratch), "--live" in sys.argv)
+        check_install(Path(scratch), "--live" in sys.argv, "--upgrade" in sys.argv)

@@ -1,4 +1,4 @@
-//! Synchronous WinHTTP, used only on the downloader thread and explicit CLI requests.
+//! Synchronous WinHTTP on background workers and explicit CLI requests.
 use anyhow::{Result, ensure};
 use std::{
     ffi::c_void,
@@ -37,13 +37,24 @@ fn check(result: i32) -> io::Result<()> {
 }
 
 // Fields drop in order. Keep parent handles open until their children close.
-pub(super) struct Response {
+pub(crate) struct Response {
     request: Handle,
     _connection: Handle,
     _session: Handle,
 }
 
-pub(super) fn open(path: &str) -> Result<Response> {
+pub(crate) fn open(path: &str) -> Result<Response> {
+    request(w!("github.com"), path)
+}
+
+pub(crate) fn latest() -> Result<Response> {
+    request(
+        w!("api.github.com"),
+        "/repos/kimo10000/Rile/releases/latest",
+    )
+}
+
+fn request(host: *const u16, path: &str) -> Result<Response> {
     let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
     // SAFETY: all strings are nul terminated and buffers stay alive until
     // each synchronous call returns. Use the system's TLS and proxy settings.
@@ -56,7 +67,7 @@ pub(super) fn open(path: &str) -> Result<Response> {
             0,
         ))?;
         check(WinHttpSetTimeouts(session.0, 15000, 15000, 30000, 45000))?;
-        let connection = Handle::checked(WinHttpConnect(session.0, w!("github.com"), 443, 0))?;
+        let connection = Handle::checked(WinHttpConnect(session.0, host, 443, 0))?;
         let request = Handle::checked(WinHttpOpenRequest(
             connection.0,
             w!("GET"),

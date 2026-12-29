@@ -1,20 +1,30 @@
-Rile 0.4.1 for Windows x64
+Rile 0.4.2 for Windows x64
 
-1. Quit any older copy from the tray. Run Rile-0.4.1-Windows-x64-Setup.exe.
+1. Quit any older copy from the tray. Run Rile-0.4.2-Windows-x64-Setup.exe.
    Setup installs the desktop app and command line for your account.
    The installer is unsigned.
-2. On the last page, open Rile to choose optional engines. Click Download
-   next to a tool to add it. Its size is shown before you start.
-   Download all adds every missing tool. Close skips all downloads.
-3. Open Engines from Home any time. Rile verifies each download before
-   installing it. When the row says Ready, the tool works offline.
-   No separate program setup or restart is required.
+2. Drop a file on Home and choose a format. If a tool is missing,
+   choose Download & convert. Rile checks the download, installs it
+   and continues the same conversion. Cancel leaves the source alone.
+3. Open Engines to see installed tools or choose more. Built-in
+   conversions and installed tools work offline.
+
+Updating from v0.4.1
+Run Setup once in the same location. Keep the previous installation in
+place so Rile can reuse the engines you already have.
+
+Future updates
+Click the tray notification or Update available in Rile. Finish any
+pending work, then choose Update & restart. The download contains the
+app only. Settings, saved history and installed tools stay in place.
+Open Settings, General, Rile updates to check manually or turn off the
+automatic checks that run at startup and every six hours.
 
 For an offline computer, download the packs you need from
-https://github.com/kimo10000/Rile/releases/tag/v0.4.1
+https://github.com/kimo10000/Rile/releases/tag/v0.4.2
 Copy the .7z files to that computer, then open Engines, choose Install
 from file and select one pack at a time. Leave the files compressed.
-The Sources archive is only for developers.
+The v0.4.1 engine files also work in v0.4.2.
 
 Click the tray icon to open Home. Closing Home normally keeps Rile in
 the tray. Hold Ctrl while dragging a file in Explorer. Release over a

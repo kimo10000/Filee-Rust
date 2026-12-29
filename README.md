@@ -1,8 +1,14 @@
 # Rile
 
-Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Click the tray icon to open Home. Install Rile once, then choose the conversion tools you need from **Engines**.
+Convert files on your PC from the Windows tray, the batch editor or the command line. Hold **Ctrl** while dragging a file, then release over the format you want.
 
-**[Download Rile Setup for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-Windows-x64-Setup.exe)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+**[Download Rile v0.4.2 for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe)** · [Updating Rile](#updating-rile) · [Optional engines](#optional-conversion-tools) · [CLI examples](#cli-examples) · [Video demo](assets/demo/rile-demo.mp4?raw=1)
+
+### New in v0.4.2
+
+**Choose a format first.** For example, drop a video on **MP3**. If FFmpeg is missing, Rile shows its download size and asks for permission. Choose **Download & convert** to install FFmpeg and finish the same job. Your source, output folder and conversion settings stay the same. The next MP3 conversion works offline.
+
+**Keep your tools when updating.** Install v0.4.2 over v0.4.1 once. Future releases appear in Rile with an **Update & restart** button. The app update excludes the seven optional engine packs.
 
 <a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
@@ -11,7 +17,7 @@ Rile converts files locally from the Windows system tray, the batch editor, or t
   </picture>
 </a>
 
-Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Rile has no upload service, telemetry or automatic engine downloads.
+Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Your files stay on your device. Rile checks GitHub for updates by default. It asks before downloading an update or a missing engine.
 
 ## Screenshots
 
@@ -40,17 +46,28 @@ Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Rile 
 
 ## Start Rile
 
-**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.1-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
+**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.2-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
 
-- On the last page, open Rile to choose [optional conversion tools](#optional-conversion-tools). Click **Download** next to a tool or **Download all**. Closing the panel skips all downloads. Built-in conversions work immediately.
-
+- Open Rile from the last page of Setup. [Built-in conversions](#built-in-conversions) work immediately offline. You can wait for a prompt or open **Engines** to add tools ahead of time.
 - Launch **Rile** from the **Start menu** to open Home. Its tray icon appears beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Running `rile-desktop.exe` directly without arguments starts quietly in the tray. The shortcut uses `--home` to open or restore the app.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. For a drag without Ctrl, right-click the icon and choose **Show drop wheel**. The drop prompt waits for 20 seconds.
 - Once the file reaches Rile, release in the center, between formats or outside the wheel to cancel. The canceled drag cannot drop through to Explorer and create a copy. **Esc** also cancels. Ordinary Ctrl clicks and keyboard shortcuts still work. Turn off **Ctrl + drag** in the tray menu for native Explorer copy drags everywhere.
 - Right-click the icon for **Ctrl + drag**, **Open Home**, **Settings**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
 - Settings, watch folders and history work in the background. **Settings → General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
-- The default installation folder is `%LOCALAPPDATA%\Programs\Rile`. Run **rile.exe** there for the command line. The separate Sources archive on GitHub is for developers.
+- The default installation folder is `%LOCALAPPDATA%\Programs\Rile`. Run **rile.exe** there for the command line.
 - Run Setup again to repair missing files. To uninstall, quit the tray app and remove Rile from **Windows Settings → Apps**. Preferences and history stay in your user profile.
+
+## Updating Rile
+
+**Coming from v0.4.1** — Choose **Quit Rile** in the tray, then run [the v0.4.2 installer](https://github.com/kimo10000/Rile/releases/download/v0.4.2/Rile-0.4.2-Windows-x64-Setup.exe) in the same location. Keep the current installation in place. Uninstalling removes the installed engines. The v0.4.1 installer predates the update button.
+
+**From v0.4.2 onward**
+
+1. Rile checks for a newer stable Windows release when it starts and every six hours while running. Click the tray notification or **Update available** in Rile. You can also use **Home → Check for updates** or **Settings → General → Rile updates**.
+2. Review the version, release notes and download size. Finish pending conversions and clear the batch list before choosing **Update & restart**.
+3. Rile downloads the app installer, verifies its size and SHA-256 against the official GitHub release, then closes, installs in place and reopens. Your engines, settings and saved history stay where they are.
+
+To disable automatic checks, open **Rile updates** and clear **Check GitHub automatically every six hours**. **Check now** still works. If you are offline, keep using the installed tools and check again later. The update is a compressed app installer. Engine downloads are separate.
 
 ### Personalize Rile
 
@@ -58,7 +75,7 @@ Right-click the tray icon and choose **Settings**, or open **Settings** in the H
 
 | Tab | Options |
 | --- | --- |
-| General | Enable **Start with Windows** to launch in the tray when you sign in. This is off by default and applies only to your Windows account. You can also change Ctrl + drag, batch collection and history. |
+| General | Enable **Start with Windows** to launch in the tray when you sign in. This is off by default and applies only to your Windows account. You can also manage updates, Ctrl + drag, batch collection and history. |
 | Appearance | Choose a light or dark theme and one of six accent colors. The preview and Ctrl wheel reflect the selected color. |
 | Saving | Choose **Next to the original file** or **In a selected folder**. This applies to quick drops and new batches. A preset can specify a different destination. **Save to** in the editor changes only the current batch. Watch folders keep their own output location. |
 
@@ -151,11 +168,17 @@ The watcher waits for new or changed files to settle and mirrors subfolders into
 
 ## Optional conversion tools
 
+When a conversion requires a missing engine, Rile shows the file or batch, output format, required tools and total download size. This works from Home, the batch editor, Ctrl + drag and desktop watch folders. A batch asks once for each distinct tool. Built-in routes such as PDF text extraction work without an extra download.
+
+- **Download & convert** installs the listed tools and automatically continues the waiting conversion.
+- **Cancel** or **Esc** stops the request without converting the source. An interrupted download can be retried. Completed tools remain installed.
+- The interactive Windows CLI asks for confirmation before downloading a missing tool for `rile convert`. For scripts, use `--quiet` or `--json` and install the required tools ahead of time. Unattended CLI watches do not download tools.
+
 Open **Engines** from Home. Each missing tool has a size and a **Download** button. Rile verifies the size and SHA-256 against the list installed by Setup, then installs the tool in its own directory. No separate installers or PATH changes are needed. **Ready** means the tool is available offline. The tray, Home and running watch folders pick up the new tool automatically. **Cancel** stops the current download and any remaining queue, keeping completed tools.
 
-**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.1 choose **Engines → Install from file…** and select a pack without extracting it. Only matching v0.4.1 packs are accepted.
+**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.2 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in both versions.
 
-The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. Upstream sources and notices are in [the packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
+The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. See the [engine source archive](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Sources-Rile-0.4.1-Engines.zip), [packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
 
 For standalone source builds, Linux, macOS and the smaller developer artifacts, Rile can also discover local executables in a flat `engines` directory, on PATH or in standard installation directories.
 
@@ -189,7 +212,7 @@ Use a normal default-feature build for the desktop app. The no-default-features 
 
 The Windows release uses [Inno Setup](https://jrsoftware.org/isinfo.php). Its solid LZMA2 archive contains both Rile executables, the engine index and license notices. Staging omits unrelated command-line tools, interactive editing resources, grammar checks, spelling suggestions and most toolbar themes. Seven separate engine packs keep the document filters, fonts, hyphenation files and both OCR models with the relevant tool. Setup requests NTFS compression for installed files where supported.
 
-The release workflow verifies the installer checksum and runs the exact EXE on Windows Server 2022 and 2025. It checks Start menu and uninstall registration, tray launch, relaunch and exit, then tests a built-in conversion, rejects a corrupted pack, installs each optional pack and runs conversions through all seven tools with only Windows system directories on PATH. It uninstalls and verifies that unrelated files stay in place. After publication it repeats the tests with the public downloads. The installer is built on a Windows x64 host with Python 3.11 or later, 7-Zip, Windows SDK tools and Inno Setup 6. See [the workflow](.github/workflows/ci.yml) for the complete build.
+The release workflow verifies the installer checksum and runs the exact EXE on Windows Server 2022 and 2025. It checks Start menu and uninstall registration, tray launch, relaunch and exit, then tests a built-in conversion, rejects a corrupted pack, installs each optional pack and runs conversions through all seven tools with only Windows system directories on PATH. It uninstalls and verifies that unrelated files stay in place. After publication it downloads the public installer and all seven packs, then exercises the update button using a test host in a real v0.4.1 installation. The installer is built on a Windows x64 host with Python 3.11 or later, 7-Zip, Windows SDK tools and Inno Setup 6. The upgrade test begins with v0.4.1 and all seven engines installed, compares engine file identities and timestamps after the update, and checks conversions again. See [the workflow](.github/workflows/ci.yml) for the complete build.
 
 The tests cover native conversions, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. Windows tests launch the standalone executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a canceled OLE drag outside the wheel and a successful JPEG conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 
