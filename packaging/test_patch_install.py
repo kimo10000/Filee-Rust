@@ -16,6 +16,17 @@ with (payload / "THIRD-PARTY-NOTICES.txt").open("ab") as f:
 report = prepare(original,payload,stage)
 print(report["changed"])
 patch = compile_setup(catalog,work,PATCH_NAME,stage)
+source = original / "rile.exe"
+saved = work / "spare.exe"
+source.rename(saved)
+try:
+    source.write_bytes(b"damaged test base")
+    before = inventory(original)
+    refused = subprocess.run([patch,*QUIET,"/RILEUPDATE=1","/NOLAUNCH=1","/NOCLOSEAPPLICATIONS",f"/DIR={original}",f"/LOG={work/'bad.log'}"],timeout=60)
+    assert refused.returncode and inventory(original)==before
+    print("Rejected a damaged base without writing any application file", refused.returncode)
+finally:
+    saved.replace(source)
 try:
     subprocess.run([patch,*QUIET,"/NOCLOSEAPPLICATIONS","/RILEUPDATE=1","/NOLAUNCH=1",f"/DIR={original}",f"/LOG={work/'test.log'}"],check=True,timeout=60)
 except Exception:
