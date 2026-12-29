@@ -2,7 +2,7 @@
 
 Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Release in the center of the wheel to cancel without opening Home.
 
-**[Download for Windows x64](../../releases/download/v0.2.5/Rile-0.2.5-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+**[Download for Windows x64](../../releases/download/v0.2.6/Rile-0.2.6-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
 
 <a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
@@ -47,7 +47,20 @@ Rile is written in Rust and runs without .NET. It has no upload service, telemet
 - Release in the center, between formats, or over the blank rim to cancel. Rile stays in the tray and leaves the batch list untouched.
 - Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
 - Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
-- The tray release contains one executable and does not register for automatic startup. The separate **rile.exe** CLI remains available from the full Windows Actions artifact and from source. Use `rile gui` for an explicit Home request.
+- The tray release contains one executable. The separate **rile.exe** CLI remains available from the full Windows Actions artifact and from source. Use `rile gui` for an explicit Home request.
+
+### Start with Windows
+
+Right-click the tray icon, choose **Open Home**, then open **General** and check **Start with Windows**. It is off by default. At your next sign-in, Rile starts in the tray without opening Home. Uncheck it to remove the startup entry for your Windows account.
+
+Keep the extracted folder in a permanent location. After moving or upgrading Rile, open the new copy and choose **General → Use this copy** if the old folder is still registered. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
+
+<details>
+  <summary>Show the Start with Windows checkbox</summary>
+  <img src="assets/demo/general.png" width="960" alt="Rile General settings with Start with Windows unchecked below the tray status">
+</details>
+
+### Linux and macOS
 
 **Linux** — Run `./rile` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
 

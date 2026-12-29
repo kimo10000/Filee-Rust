@@ -805,7 +805,11 @@ impl Desktop {
                     self.save_profile();
                 }
                 #[cfg(windows)]
-                self.windows_status(ui);
+                {
+                    self.windows_status(ui);
+                    ui.separator();
+                    self.startup.ui(ui);
+                }
                 ui.checkbox(&mut self.prefs.collect, "Collect dropped files in a list");
                 ui.checkbox(
                     &mut self.prefs.remember,

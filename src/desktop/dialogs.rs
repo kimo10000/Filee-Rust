@@ -283,6 +283,17 @@ impl Desktop {
                             }
                         });
                 }
+                #[cfg(windows)]
+                Dialog::General => {
+                    let height = (ctx.content_rect().height() - 124.).max(180.);
+                    ui.spacing_mut().item_spacing.y = 7.;
+                    ScrollArea::vertical()
+                        .id_salt("general-settings")
+                        .min_scrolled_height(height)
+                        .max_height(height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| self.preference_view(ui, dialog, t));
+                }
                 _ => self.preference_view(ui, dialog, t),
             }
         });

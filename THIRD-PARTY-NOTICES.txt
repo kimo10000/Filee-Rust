@@ -1,4 +1,4 @@
-Rile 0.2.5
+Rile 0.2.6
 
 Dependency and license inventory for the Linux and Windows builds.
 This includes build and optional dependencies. Each component retains its own license.

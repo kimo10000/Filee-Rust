@@ -1,14 +1,18 @@
-Rile 0.2.5 for the Windows system tray
+Rile 0.2.6 for the Windows system tray
 Windows 10 and 11, x64
 
-Rile keeps your preferences, presets, watch folders and recent conversions.
-It copies your previous settings on first launch and leaves the original
-settings file in place.
+Rile can now start in the tray when you sign in to Windows.
+This option is off by default and applies only to your account.
 
 1. Quit the previous version from its tray menu.
-2. Extract the ZIP, then open rile-desktop.exe normally.
+2. Extract the ZIP to a permanent folder, then open rile-desktop.exe.
 3. Look beside the clock or under the hidden icons arrow. Rile starts
    in the system tray with no Home window, taskbar button or console.
+
+To start at sign-in, right-click the tray icon and choose Open Home.
+Go to General and check Start with Windows. Uncheck it to remove the
+startup entry. After moving Rile to another folder, choose Use this copy
+in General to update the startup path.
 
 Hold Ctrl and drag a file in Explorer or on the desktop. Release on a
 format to convert it. With the default settings, the output appears
@@ -21,4 +25,4 @@ or quit. To edit a batch, choose Open Home from the tray menu.
 Closing Home returns to the tray.
 
 This portable build is unsigned. Run it with ordinary user permissions.
-It does not install anything or add a Windows startup entry.
+You can quit Rile from its tray menu at any time.

@@ -7,6 +7,8 @@ mod gesture;
 mod home;
 mod panel;
 mod quick;
+#[cfg(windows)]
+mod startup;
 mod state;
 use crate::profile::{self, Profile};
 use state::{Background, Notice};
@@ -81,6 +83,8 @@ struct Desktop {
     #[cfg(windows)]
     tray_launch: bool,
     #[cfg(windows)]
+    startup: startup::Control,
+    #[cfg(windows)]
     pending_hide: bool,
     #[cfg(windows)]
     quit: bool,
@@ -144,22 +148,27 @@ pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
 /// inputs still go straight to the batch window.
 #[cfg(windows)]
 pub fn launch(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
-    let tray_only = inputs.is_empty();
-    run(inputs, e, tray_only)
+    run(inputs, e, true)
 }
 
-fn run(inputs: Vec<PathBuf>, e: Engines, _tray_only: bool) -> anyhow::Result<()> {
+fn run(inputs: Vec<PathBuf>, e: Engines, _standalone: bool) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let tray_only = _standalone && inputs.is_empty();
     #[cfg(windows)]
     {
         gesture::prepare_dpi();
-        if inputs.is_empty() && gesture::reopen(!_tray_only)? {
+        if inputs.is_empty() && gesture::reopen(!tray_only)? {
             return Ok(());
         }
     }
     let mut app = Desktop::new(inputs, e);
+    #[cfg(windows)]
+    {
+        app.startup.standalone = _standalone;
+    }
     app.restore();
     #[cfg(windows)]
-    if _tray_only {
+    if tray_only {
         app.tray_launch = true;
         match app.wait_for_home() {
             Ok(true) => {}
@@ -261,6 +270,8 @@ impl Desktop {
             tray: None,
             #[cfg(windows)]
             tray_launch: false,
+            #[cfg(windows)]
+            startup: startup::Control::default(),
             #[cfg(windows)]
             pending_hide: false,
             #[cfg(windows)]
@@ -654,6 +665,12 @@ impl Desktop {
     }
     fn draw(&mut self, ctx: &Context) {
         self.poll(ctx);
+        #[cfg(windows)]
+        if self.modal != Some(Dialog::General)
+            || ctx.input(|i| i.events.contains(&Event::WindowFocused(true)))
+        {
+            self.startup.refresh();
+        }
         let t = Palette::new(self.dark);
         if ctx.style().visuals.dark_mode != t.dark {
             ctx.set_visuals(if t.dark {
