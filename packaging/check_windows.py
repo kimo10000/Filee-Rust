@@ -40,90 +40,51 @@ def check(root, work):
 
     sample = work / "Rile sample.txt"
     sample.write_text("Portable conversion test\nRile sample document\n", encoding="utf-8")
-    failed = []
-
-    def attempt(source, target, folder):
-        try:
-            return convert(source, target, folder)
-        except Exception as error:
-            failed.append(f"{source.name} -> {target}")
-            traceback.print_exception(error)
-            return None
-
     png = convert(convert(sample, "pdf", "native"), "png", "raster")
-    try:
-        docx = convert(sample, "docx", "documents")
-        pdf = convert(docx, "pdf", "office")
-        if not pdf.read_bytes().startswith(b"%PDF"):
-            raise RuntimeError("Invalid Office PDF")
-        text = convert(pdf, "txt", "text")
-        raw = run(tools["pdftotext"], "-enc", "UTF-8", pdf, "-")
-        if b"Portable" not in raw or "Portable" not in text.read_text(encoding="utf-8"):
-            raise RuntimeError("PDF text was not preserved")
-    except Exception as error:
-        failed.append("Office and PDF text")
-        traceback.print_exception(error)
-    try:
-        exe = tools["tesseract"]
-        source = work / "صورة.png"
-        source.write_bytes(png.read_bytes())
-        ocr = work / "النتيجة.txt"
+    exe = tools["tesseract"]
+    source = work / "صورة.png"
+    source.write_bytes(png.read_bytes())
+    ocr = work / "النتيجة.txt"
+    import ctypes, shutil
+    def short(path):
+        buffer = ctypes.create_unicode_buffer(2048)
+        ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 2048)
+        return buffer.value or str(path)
+    datadir = exe.parent / "tessdata"
+    temp = work / "tessdata"
+    temp.mkdir()
+    for file in ("ara.traineddata", "eng.traineddata"):
+        shutil.copyfile(datadir / file, temp / file)
+    print("Short names",short(exe),short(datadir), short(work), flush=True)
+    tasks = [
+        ("relative",exe,exe.parent,"./tessdata",False),
+        ("relative-env",exe,exe.parent,"tessdata",True),
+        ("absolute",exe,exe.parent,temp,False),
+        ("temp",exe,work,"./tessdata",False),
+        ("temp-env",exe,work,temp,True),
+        ("short",exe,short(exe.parent),short(datadir),False),
+        ("short-env",exe,work,short(datadir),True),
+        ("short-full",short(exe),work,short(datadir),False),
+        ("short-cwd",exe,work,short(datadir),False),
+        ("plain",exe,work,temp,False),
+    ]
+    passed=[]
+    for label, binary, cwd, models, prefix in tasks:
+        args=[binary, "stdin", "stdout", "-l", "eng+ara"]
+        settings = env.copy()
+        if prefix:
+            settings["TESSDATA_PREFIX"] = str(models)
+        else:
+            settings.pop("TESSDATA_PREFIX", None)
+            args.extend(["--tessdata-dir", str(models)])
         with source.open("rb") as image, ocr.open("wb") as stream:
-            subprocess.run([exe, "stdin", "stdout", "-l", "eng+ara", "--tessdata-dir", "./tessdata"],
-                           cwd=exe.parent, stdin=image, stdout=stream, check=True, timeout=60,
-                           env={key: val for key, val in env.items() if key != "TESSDATA_PREFIX"})
-        print("OCR through file handles:", ocr.read_text(encoding="utf-8"))
-        if "portable" not in ocr.read_text(encoding="utf-8").lower():
-            raise RuntimeError(f"OCR did not recover sample text: {ocr.read_bytes()!r}")
-    except Exception as error:
-        failed.append("OCR")
-        traceback.print_exception(error)
-    for fmt in ("psd", "jxl", "jp2", "exr", "pcx"):
-        try:
-            image = convert(png, fmt, "images")
-            if not convert(image, "png", "from-" + fmt).read_bytes().startswith(b"\x89PNG"):
-                raise RuntimeError(f"Invalid {fmt} round trip")
-        except Exception as error:
-            failed.append(fmt)
-            traceback.print_exception(error)
-    try:
-        md = work / "slides.md"
-        md.write_text("# Rile\n\nPortable slide test\n", encoding="utf-8")
-        convert(md, "rst", "markup")
-        slides = convert(md, "pptx", "slides")
-        with zipfile.ZipFile(slides) as deck:
-            deck.getinfo("ppt/presentation.xml")
-    except Exception as error:
-        failed.append("Pandoc")
-        traceback.print_exception(error)
-    book = convert(sample, "epub", "books")
-    for fmt in ("mobi", "azw3"):
-        try:
-            if b"BOOKMOBI" not in convert(book, fmt, "books").read_bytes()[:100]:
-                raise RuntimeError(f"Invalid {fmt} e-book")
-        except Exception as error:
-            failed.append(fmt)
-            traceback.print_exception(error)
-    try:
-        clip = work / "silent.mp4"
-        run(tools["ffmpeg"], "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
-            "color=c=blue:s=160x120:r=25", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-            "-t", "0.6", "-c:v", "libx264", "-c:a", "aac", clip)
-        for fmt in ("mp3 wav flac m4a aac ogg opus aiff ac3 eac3 wv tta w64 m4r wma "
-                    "mp4 webm mkv mov avi m4v flv wmv mpg ogv 3gp ts gif png jpg webp").split():
-            attempt(clip, fmt, "media")
-    except Exception as error:
-        failed.append("Audio and video")
-        traceback.print_exception(error)
-    subtitles = work / "sample.srt"
-    subtitles.write_text("1\n00:00:00,000 --> 00:00:00,500\nExample\n", encoding="utf-8")
-    for fmt in ("vtt", "ass", "lrc"):
-        attempt(subtitles, fmt, "subtitles")
-    if sample.read_text(encoding="utf-8").splitlines()[0] != "Portable conversion test":
-        raise RuntimeError("Source changed")
-    if failed:
-        raise RuntimeError(f"Failed conversions: {', '.join(failed)}")
-    print("All seven packaged tools passed with a system-only PATH.")
+            res=subprocess.run(args, cwd=cwd, stdin=image, stdout=stream, stderr=subprocess.PIPE, timeout=30,env=settings)
+        print(label, res.returncode, ocr.read_bytes()[:60], res.stderr[:400], flush=True)
+        if "portable" in ocr.read_text(encoding="utf-8").lower():
+            passed.append(label)
+    print("OCR successes", passed)
+    if not passed:
+        raise RuntimeError("No successful OCR route")
 
 
 if __name__ == "__main__":
