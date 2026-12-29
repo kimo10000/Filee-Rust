@@ -25,15 +25,12 @@ jobs:
           Move-Item $name payload
           python packaging/build_setup.py payload dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Install, exercise all seven tools and uninstall
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-tray-test
+          github-token: ${{ github.token }}
+          run-id: 52507985635
+      - name: Test installer, shortcut, converted files and uninstall
         run: |
-          $dest = Join-Path $env:RUNNER_TEMP 'Rile installed تحويل'
-          $installer = (Get-ChildItem dist/*.exe).FullName
-          $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-          $p = Start-Process -Wait -PassThru $installer -ArgumentList ($argsList + @('/DIR="' + $dest + '"'))
-          if ($p.ExitCode) { throw "Install failed: $($p.ExitCode)" }
-          if (!(Test-Path "$dest/rile.exe")) { throw 'Application not installed' }
-          python packaging/check_windows.py "$dest"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $p = Start-Process -Wait -PassThru "$dest/unins000.exe" -ArgumentList $argsList
-          if ($p.ExitCode -or (Test-Path "$dest/rile.exe")) { throw "Uninstall failed" }
+          Move-Item dist/*.exe* .
+          python packaging/verify_setup.py

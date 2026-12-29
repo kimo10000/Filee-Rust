@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
@@ -20,6 +21,11 @@ def footprint(path):
 
 
 def trim(engines):
+    # The MSI and ZIP packages can mark data files read-only. Ordinary
+    # users must also be able to repair or uninstall the staged copies.
+    for path in engines.rglob("*"):
+        if path.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+            path.chmod(stat.S_IWRITE)
     # Only the helper programs named below are called by Rile. Preserve their
     # DLLs, delegates, fonts, text models, codecs and language data.
     for subdir, command in (("magick", "magick.exe"),
