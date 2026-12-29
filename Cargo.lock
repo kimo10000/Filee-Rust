@@ -3850,7 +3850,7 @@ dependencies = [
 
 [[package]]
 name = "rile"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "calamine",
@@ -3877,6 +3877,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sevenz-rust2",
+ "sha2 0.10.9",
  "tar",
  "tempfile",
  "toml",

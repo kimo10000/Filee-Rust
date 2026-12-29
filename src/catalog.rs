@@ -122,7 +122,7 @@ pub const ENGINES: &[(&str, &[&str])] = &[
 ];
 // Relative to the executable's engines/ directory. Each upstream program
 // keeps its own DLLs, models and data files. Match packaging/engines.py.
-const PORTABLE: &[(&str, &str)] = &[
+pub(crate) const PORTABLE: &[(&str, &str)] = &[
     ("ffmpeg", "ffmpeg/bin/ffmpeg.exe"),
     ("magick", "magick/magick.exe"),
     ("libreoffice", "libreoffice/program/soffice.exe"),
@@ -186,7 +186,7 @@ pub fn info(id: &str) -> Value {
 #[derive(Clone, Default)]
 pub struct Engines(pub BTreeMap<&'static str, PathBuf>);
 impl Engines {
-    fn packaged(dir: &Path) -> Self {
+    pub(crate) fn packaged(dir: &Path) -> Self {
         Self(
             PORTABLE
                 .iter()

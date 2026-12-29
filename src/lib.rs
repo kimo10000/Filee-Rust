@@ -6,6 +6,8 @@ pub mod catalog;
 pub mod desktop;
 mod document;
 mod external;
+#[cfg(feature = "desktop")]
+pub mod packs;
 mod pdf;
 mod pdf_text;
 mod picture;
@@ -245,7 +247,7 @@ fn plan(source: &Path, to: &str, e: &Engines) -> Result<Route> {
             anyhow::anyhow!("No conversion from .{from} to .{to}")
         } else {
             if cfg!(windows) {
-                anyhow::anyhow!("Missing {tool} for .{from} to .{to}. Extract the complete Windows ZIP, including the engines folder.")
+                anyhow::anyhow!("Missing {tool} for .{from} to .{to}. Open Engines in Rile to download this tool.")
             } else {
                 anyhow::anyhow!("Missing {tool} for .{from} to .{to}. Check local engines.")
             }

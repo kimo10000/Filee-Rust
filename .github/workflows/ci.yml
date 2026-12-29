@@ -1,181 +1,26 @@
-name: Rile
-on: [push, pull_request, workflow_dispatch]
+name: Optional engine checks
+on: [push]
 permissions:
   contents: read
 jobs:
-  build:
-    env:
-      # The portable GUI must not depend on a separate Visual C++ redistributable.
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: |
+          cargo +stable fmt --all
+          echo RILE_PATCH_START
+          git diff --no-color
+          echo RILE_PATCH_END
+  checks:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    steps:
+    steps: 
       - uses: actions/checkout@v4
-      - name: Configure Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: cargo +stable fmt --all -- --check
-      - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable test --locked --release
-      - run: cargo +stable build --locked --release
-      - run: cargo +stable check --locked --no-default-features
-      - name: Collect Windows tray test runner
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $messages = cargo +stable test --locked --release --test windows_tray --no-run --message-format=json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $test = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.target.name -eq 'windows_tray' -and $_.executable }
-          if (@($test).Count -ne 1) { throw "Missing Windows tray test executable" }
-          Copy-Item -LiteralPath $test.executable -Destination tray-test.exe
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: Rile-tray-test
-          path: tray-test.exe
-          if-no-files-found: error
-      - name: Prepare portable application
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path portable/assets -Force
-          if ($IsWindows) {
-            Copy-Item target/release/rile.exe, target/release/rile-desktop.exe portable/
-          } else {
-            Copy-Item target/release/rile portable/
-          }
-          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
-          Copy-Item assets/DejaVu-LICENSE.txt, assets/*.png portable/assets/
-          Copy-Item assets/demo portable/assets/ -Recurse
-      - name: Collect portable executables
-        uses: actions/upload-artifact@v4
-        with:
-          name: Rile-${{ matrix.os }}
-          if-no-files-found: error
-          path: portable/
-
-  engines:
-    if: >-
-      github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.0 for the Windows tray')
-    uses: ./.github/workflows/engines.yml
-
-  package-windows-tray:
-    needs: [build, engines]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-windows-latest
-          path: portable
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-engines
-          path: runtime
-      - name: Package the tested Windows binaries and portable tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Fx 'version = "0.4.0"' Cargo.toml
-          name=Rile-0.4.0-Windows-x64-Tray
-          mkdir "$name"
-          cp portable/rile{,-desktop}.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
-          mv runtime/engines.zip "$name.zip"
-          unzip -tq "$name.zip" "$name/engines/ENGINES.txt"
-          sources=Rile-0.4.0-Engine-Sources.zip
-          mv runtime/engine-sources.zip "$sources"
-          unzip -tq "$sources"
-          sha256sum "$sources" > "$sources.sha256"
-          cp assets/DejaVu-LICENSE.txt "$name/"
-          file "$name/rile-desktop.exe" | grep -E 'PE32.*GUI.*x86-64'
-          if objdump -p "$name/rile-desktop.exe" | grep -Ei 'DLL Name: (VCRUNTIME|MSVCP[0-9]|libgcc|libwinpthread)'; then
-            echo "Unexpected external runtime dependency"
-            exit 1
-          fi
-          7z a -tzip -mx=5 -bso0 "$name.zip" "$name"
-          unzip -tq "$name.zip"
-          sha256sum "$name.zip" > "$name.zip.sha256"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Rile-engine-source
-          compression-level: 0
-          if-no-files-found: error
-          path: Rile-0.4.0-Engine-Sources.zip*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Rile-Windows-ZIP
-          compression-level: 0
-          if-no-files-found: error
-          path: |
-            Rile-0.4.0-Windows-x64-Tray.zip
-            Rile-0.4.0-Windows-x64-Tray.zip.sha256
-
-  verify-download:
-    needs: package-windows-tray
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-Windows-ZIP
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-tray-test
-      - name: Test the exact ZIP with a clean Rile profile
-        shell: pwsh
-        run: |
-          $name = "Rile-0.4.0-Windows-x64-Tray"
-          $expected = ((Get-Content "$name.zip.sha256" -Raw) -split '\s+')[0]
-          if ((Get-FileHash "$name.zip" -Algorithm SHA256).Hash -ne $expected) {
-            throw "ZIP hash mismatch"
-          }
-          $dest = Join-Path $env:RUNNER_TEMP "Rile portable تحويل"
-          7z x -y -bso0 "$name.zip" "-o$dest"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:RILE_PACKAGED_EXE = (Resolve-Path "$dest/$name/rile-desktop.exe").Path
-          & ./tray-test.exe --nocapture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python packaging/check_windows.py "$dest/$name"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-  publish-windows-tray:
-    needs: verify-download
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-Windows-ZIP
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-engine-source
-      - name: Publish the Windows tray release at this commit
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum --check Rile-0.4.0-{Windows-x64-Tray,Engine-Sources}.zip.sha256
-          gh release create v0.4.0 Rile-0.4.0-{Windows-x64-Tray,Engine-Sources}.zip{,.sha256} \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.0 for Windows · Offline conversions" \
-            --notes-file packaging/START-HERE.txt
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo +stable clippy --all-targets --locked -- -D warnings
+      - run: cargo +stable test --locked

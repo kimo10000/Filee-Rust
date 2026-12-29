@@ -1,0 +1,263 @@
+use super::*;
+use crate::packs::{self, Index, Progress};
+use std::sync::atomic::AtomicBool;
+
+const ROWS: &[(&str, &str, &str)] = &[
+    ("ffmpeg", "FFmpeg", "Audio, video and subtitles"),
+    ("magick", "ImageMagick", "Extra image formats"),
+    ("libreoffice", "LibreOffice", "Office layouts and slides"),
+    ("pandoc", "Pandoc", "Documents and markup"),
+    ("calibre", "calibre", "E-books"),
+    ("pdftotext", "Poppler", "PDF text extraction"),
+    ("tesseract", "Tesseract", "English and Arabic OCR"),
+];
+
+enum Event {
+    Step(&'static str, Progress),
+    Installed,
+    End(String),
+}
+
+struct Job {
+    events: Receiver<Event>,
+    stop: Arc<AtomicBool>,
+    active: &'static str,
+    state: Progress,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+pub(super) struct Downloads {
+    available: Option<Index>,
+    job: Option<Job>,
+    note: String,
+}
+
+impl Default for Downloads {
+    fn default() -> Self {
+        Self {
+            available: packs::index().ok(),
+            job: None,
+            note: String::new(),
+        }
+    }
+}
+
+fn mb(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.)
+}
+
+impl Downloads {
+    fn begin(&mut self, ctx: &Context, ids: Vec<&'static str>, source: Option<PathBuf>) {
+        if self.job.is_some() || ids.is_empty() {
+            return;
+        }
+        let (tx, events) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.note.clear();
+        self.job = Some(Job {
+            events,
+            stop: stop.clone(),
+            active: ids[0],
+            state: Progress::Receiving(0),
+        });
+        let wake = ctx.clone();
+        thread::spawn(move || {
+            let send = |event| {
+                let _ = tx.send(event);
+                wake.request_repaint();
+            };
+            for id in ids {
+                send(Event::Step(id, Progress::Receiving(0)));
+                let mut last = 0;
+                let result = packs::install(id, source.as_deref(), stop.clone(), |p| {
+                    if let Progress::Receiving(bytes) = p {
+                        if bytes - last < 262144 {
+                            return;
+                        }
+                        last = bytes;
+                    }
+                    send(Event::Step(id, p));
+                });
+                match result {
+                    Ok(()) => send(Event::Installed),
+                    Err(err) => {
+                        let msg = if stop.load(Ordering::Relaxed) {
+                            "Download canceled.".to_string()
+                        } else {
+                            format!("{id} — {err:#}")
+                        };
+                        send(Event::End(msg));
+                        return;
+                    }
+                }
+            }
+            send(Event::End(String::new()));
+        });
+    }
+
+    fn import(&mut self, ctx: &Context, missing: &[&'static str]) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Rile engine pack", &["7z"])
+            .pick_file()
+        {
+            let bytes = path.metadata().map(|m| m.len()).unwrap_or_default();
+            if let Some(&id) = missing.iter().find(|id| {
+                self.available
+                    .as_ref()
+                    .and_then(|index| index.get(**id))
+                    .is_some_and(|p| p.bytes == bytes)
+            }) {
+                self.begin(ctx, vec![id], Some(path));
+            } else {
+                self.note = "Choose a missing engine pack for this version of Rile.".into();
+            }
+        }
+    }
+}
+
+impl Desktop {
+    fn refresh_engines(&mut self) {
+        self.engines = Engines::discover();
+        self.downloads.available = packs::index().ok();
+        let choices = self.choices(&[]);
+        self.focus_selected(&choices);
+        crate::watch::ENGINE_REVISION.fetch_add(1, Ordering::Relaxed);
+        #[cfg(windows)]
+        if let Some(tray) = &self.tray {
+            let _ = tray.send.send((self.prefs.clone(), self.engines.clone()));
+        }
+    }
+
+    pub(super) fn poll_downloads(&mut self) {
+        while let Some(job) = &mut self.downloads.job {
+            match job.events.try_recv() {
+                Ok(Event::Step(id, state)) => {
+                    job.active = id;
+                    job.state = state;
+                }
+                Ok(Event::Installed) => self.refresh_engines(),
+                Ok(Event::End(msg)) => {
+                    self.downloads.note = msg;
+                    self.downloads.job = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.downloads.note = "Download interrupted. Try again.".into();
+                    self.downloads.job = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+            }
+        }
+    }
+
+    pub(super) fn engine_panel(&mut self, ui: &mut Ui, t: Palette) {
+        let ctx = ui.ctx().clone();
+        let missing: Vec<_> = ROWS
+            .iter()
+            .map(|row| row.0)
+            .filter(|id| !self.engines.has(id))
+            .collect();
+        let ready = ROWS.len() - missing.len();
+        let downloads = &mut self.downloads;
+        let available = downloads.available.as_ref();
+        let hint = if missing.is_empty() {
+            "All seven engines are ready to use offline."
+        } else if available.is_some() {
+            "Choose the tools you need. Each download installs automatically."
+        } else if cfg!(windows) {
+            "Run Rile Setup to enable optional downloads."
+        } else {
+            "Rile detects locally installed conversion tools."
+        };
+        ui.label(RichText::new(hint).color(t.sub));
+        let mut selected = None;
+        let mut total = 0;
+        Grid::new("engine-state")
+            .num_columns(4)
+            .min_row_height(29.)
+            .spacing([14., 6.])
+            .show(ui, |ui| {
+                for &(id, label, purpose) in ROWS {
+                    ui.label(RichText::new(label).font(bold(13.)));
+                    ui.label(RichText::new(purpose).size(13.));
+                    if let Some(path) = self.engines.0.get(id) {
+                        ui.label("");
+                        ui.colored_label(t.accent, "Ready")
+                            .on_hover_text(path.display().to_string());
+                    } else if let Some(pack) = available.and_then(|index| index.get(id)) {
+                        total += pack.bytes;
+                        ui.label(RichText::new(mb(pack.bytes)).size(13.).color(t.sub));
+                        if let Some(job) = downloads.job.as_ref().filter(|j| j.active == id) {
+                            match job.state {
+                                Progress::Receiving(n) => {
+                                    let fraction = n as f32 / pack.bytes as f32;
+                                    ui.add(ProgressBar::new(fraction).desired_width(98.).show_percentage());
+                                }
+                                Progress::Unpacking => {
+                                    ui.colored_label(t.accent, "Installing…");
+                                }
+                            }
+                        } else {
+                            let button = Button::new(RichText::new("Download").color(t.accent))
+                                .fill(blend(t.panel, t.accent, 0.11))
+                                .min_size(vec2(98., 28.))
+                                .corner_radius(7.);
+                            let response = ui.add_enabled(downloads.job.is_none(), button);
+                            if response.on_hover_text(packs::url(id)).clicked() {
+                                selected = Some(id);
+                            }
+                        }
+                    } else {
+                        ui.label("");
+                        ui.colored_label(t.sub, "Missing");
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(format!("{ready} of 7 ready"));
+            if let Some(job) = &downloads.job {
+                ui.spinner();
+                if ui.button("Cancel").clicked() {
+                    job.stop.store(true, Ordering::Relaxed);
+                }
+                ui.label("You can close this panel.");
+            } else {
+                if ui.button("Scan again").clicked() {
+                    selected = Some("refresh");
+                }
+                if total > 0 {
+                    if ui.button("Install from file…").clicked() {
+                        selected = Some("file");
+                    }
+                    let title = format!("Download all · {}", mb(total));
+                    let all = Button::new(RichText::new(title).color(t.on_accent()))
+                        .fill(t.accent)
+                        .min_size(vec2(165., 32.))
+                        .corner_radius(8.);
+                    if ui.add(all).clicked() {
+                        selected = Some("all");
+                    }
+                }
+            }
+        });
+        if !downloads.note.is_empty() {
+            ui.colored_label(t.tint(RED), short(&downloads.note, 135));
+        }
+        match selected {
+            Some("refresh") => {
+                self.downloads.note.clear();
+                self.refresh_engines();
+            }
+            Some("file") => self.downloads.import(&ctx, &missing),
+            Some("all") => self.downloads.begin(&ctx, missing, None),
+            Some(id) => self.downloads.begin(&ctx, vec![id], None),
+            None => {}
+        }
+    }
+}
