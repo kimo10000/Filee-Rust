@@ -71,6 +71,17 @@ pub fn run(
     started: impl Fn(&Path),
     event: impl Fn(&Outcome),
 ) -> Result<()> {
+    run_with_prompt(w, s, engines, started, event, |_, _, _| None)
+}
+
+pub fn run_with_prompt(
+    w: &Watch,
+    s: &Settings,
+    engines: &Engines,
+    started: impl Fn(&Path),
+    event: impl Fn(&Outcome),
+    prompt: impl Fn(&Path, &Settings, &Engines) -> Option<Engines>,
+) -> Result<()> {
     s.check()?;
     ensure!(!s.merge, "Watch converts one file at a time");
     let root = w.folder.canonicalize()?;
@@ -126,7 +137,7 @@ pub fn run(
             ) || p
                 .file_name()
                 .is_some_and(|x| x.to_string_lossy().starts_with("~$"))
-                || catalog::route(&from, &s.target, engines).is_err()
+                || catalog::route(&from, &s.target, engines).is_err_and(|id| id.is_empty())
             {
                 continue;
             }
@@ -140,6 +151,21 @@ pub fn run(
                 if s.cancel.load(Ordering::Relaxed) {
                     break;
                 }
+                let refreshed;
+                let engines = if catalog::route(&from, &s.target, engines).is_err() {
+                    let Some(tools) = prompt(p, s, engines) else {
+                        current.insert(p.to_owned(), (now, None));
+                        continue;
+                    };
+                    if stamp(p) != Some(now) || !ready(p) {
+                        current.insert(p.to_owned(), (now, Some(Instant::now())));
+                        continue;
+                    }
+                    refreshed = tools;
+                    &refreshed
+                } else {
+                    engines
+                };
                 let rel = p.strip_prefix(&root)?;
                 let out = output.join(rel.parent().context("Missing source parent")?);
                 fs::create_dir_all(&out)?;

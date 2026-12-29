@@ -258,6 +258,7 @@ impl Desktop {
                 thread::spawn(move || {
                     for message in rx {
                         let event = match message {
+                            Update::Need(req) => Notice::Need(req),
                             Update::Item(o) => Notice::Item(o),
                             Update::Done(Err(e)) => Notice::Problem(e),
                             Update::Done(Ok(())) => break,

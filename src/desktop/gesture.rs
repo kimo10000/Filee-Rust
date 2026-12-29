@@ -508,7 +508,7 @@ impl Tray {
                 let notify = |event| {
                     let show = matches!(
                         &event,
-                        Notice::Open(false) | Notice::Settings | Notice::AgentStopped(_)
+                        Notice::Open(false) | Notice::Settings | Notice::Need(_) | Notice::AgentStopped(_)
                     );
                     let quit = matches!(&event, Notice::Open(true));
                     if events.send(event).is_err() {
@@ -620,6 +620,7 @@ fn agent(
         let mut result_until = None;
         let mut result = View::default();
         let mut job: Option<Receiver<Update>> = None;
+        let mut waiting = false;
         let mut done = 0;
         let mut total = 0;
         let mut failed = false;
@@ -899,6 +900,10 @@ fn agent(
             if let Some(r) = &job {
                 loop {
                     match r.try_recv() {
+                        Ok(Update::Need(req)) => {
+                            waiting = true;
+                            notify(Notice::Need(req));
+                        }
                         Ok(Update::Item(o)) => {
                             done += 1;
                             failed |= o.failed();
@@ -917,6 +922,7 @@ fn agent(
                             }
                             result_until = Some(now + Duration::from_millis(1250));
                             job = None;
+                            waiting = false;
                             cancel = None;
                             break;
                         }
@@ -949,7 +955,7 @@ fn agent(
                     },
                     progress: None,
                 })
-            } else if job.is_some() || result_until.is_some_and(|until| now < until) {
+            } else if !waiting && (job.is_some() || result_until.is_some_and(|until| now < until)) {
                 Some(result.clone())
             } else {
                 None

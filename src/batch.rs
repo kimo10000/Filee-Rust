@@ -250,6 +250,11 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     Ok(result)
 }
 
+// Hold the read guard for the lifetime of every foreground, tray and
+// watch conversion. An upgrade can take ownership only between batches.
+#[cfg(all(feature = "desktop", windows))]
+pub(crate) static INSTALLING: std::sync::RwLock<bool> = std::sync::RwLock::new(false);
+
 /// Run conversions concurrently, emitting progress on worker threads. Results
 /// returned to the caller retain source order regardless of completion order.
 pub fn run(
@@ -259,6 +264,10 @@ pub fn run(
     event: impl Fn(usize, &Outcome) + Sync,
 ) -> Result<Vec<Outcome>> {
     s.check()?;
+    #[cfg(all(feature = "desktop", windows))]
+    let installing = INSTALLING.read().map_err(|_| anyhow::anyhow!("Cannot check update state"))?;
+    #[cfg(all(feature = "desktop", windows))]
+    ensure!(!*installing, "Rile is restarting for an update");
     let tasks = groups(paths, s);
     let names = Mutex::new(Names {
         protected: paths.iter().map(|p| key(p)).collect(),

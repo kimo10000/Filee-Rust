@@ -274,11 +274,18 @@ impl Engines {
         self.0.contains_key(name)
     }
     pub fn choices(&self, sources: &[String]) -> Vec<&'static str> {
+        self.selectable(sources, false)
+    }
+
+    pub fn selectable(&self, sources: &[String], downloads: bool) -> Vec<&'static str> {
         let mut out = TARGETS
             .iter()
             .copied()
             .filter(|to| {
-                sources.iter().all(|src| route(src, to, self).is_ok())
+                sources.iter().all(|src| match route(src, to, self) {
+                    Ok(_) => true,
+                    Err(id) => downloads && PORTABLE.iter().any(|(key, _)| *key == id),
+                })
                     && (!sources.iter().all(|src| src == to) || *to == "pdf")
             })
             .collect::<Vec<_>>();

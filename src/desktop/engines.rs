@@ -1,3 +1,5 @@
+mod required;
+pub(super) use required::{Request, ask};
 use super::*;
 use crate::packs::{self, Index, Progress};
 use std::sync::atomic::AtomicBool;
@@ -32,6 +34,7 @@ impl Drop for Job {
 }
 
 pub(super) struct Downloads {
+    pub(super) requests: std::collections::VecDeque<Request>,
     available: Option<Index>,
     job: Option<Job>,
     note: String,
@@ -40,6 +43,7 @@ pub(super) struct Downloads {
 impl Default for Downloads {
     fn default() -> Self {
         Self {
+            requests: Default::default(),
             available: packs::index().ok(),
             job: None,
             note: String::new(),
@@ -121,6 +125,11 @@ impl Downloads {
 }
 
 impl Desktop {
+    #[cfg(windows)]
+    pub(super) fn downloading(&self) -> bool {
+        self.downloads.job.is_some() || !self.downloads.requests.is_empty()
+    }
+
     fn refresh_engines(&mut self) {
         self.engines = Engines::discover();
         self.downloads.available = packs::index().ok();

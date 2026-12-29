@@ -536,6 +536,10 @@ impl Desktop {
         } else {
             let msg = if self.busy() {
                 format!("{} completed", self.results.len())
+            } else if crate::packs::enabled()
+                && !crate::packs::missing(&self.queue, target, &self.engines).is_empty()
+            {
+                "You’ll be asked before downloading tools".to_owned()
             } else if !self.engines.has("ffmpeg")
                 && self.queue.iter().any(|p| {
                     matches!(

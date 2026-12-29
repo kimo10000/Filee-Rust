@@ -205,6 +205,10 @@ impl Desktop {
             }
         }
         let y = r.bottom() - 101.;
+        #[cfg(windows)]
+        if crate::packs::enabled() {
+            self.update_link(ui, box_at(r.left() + 16., y - 49., r.width() - 32., 36.), t);
+        }
         if button(
             ui,
             "theme",
@@ -954,7 +958,10 @@ impl Desktop {
             formats.retain(|to| {
                 inputs
                     .iter()
-                    .any(|from| catalog::route(from, to, &self.engines).is_ok())
+                    .any(|from| match catalog::route(from, to, &self.engines) {
+                        Ok(_) => true,
+                        Err(id) => crate::packs::enabled() && !id.is_empty(),
+                    })
                     || catalog::PACK.contains(to)
                     || *to == "gz"
             });
