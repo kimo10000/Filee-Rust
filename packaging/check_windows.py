@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import traceback
 import zipfile
 
 
@@ -17,7 +18,7 @@ def check(root, work):
                TESSDATA_PREFIX=str(work / "missing"), MAGICK_HOME=str(work / "missing"))
 
     def run(*args):
-        print("Testing", *args, flush=True)
+        print("Testing", Path(args[0]).name, *args[1:], flush=True)
         result = subprocess.run(args, capture_output=True, cwd=work, env=env, timeout=120)
         if result.returncode:
             raise RuntimeError(f"{result.returncode} {result.stderr.decode('utf-8', 'replace')}")
@@ -39,48 +40,87 @@ def check(root, work):
 
     sample = work / "Rile sample.txt"
     sample.write_text("Portable conversion test\nRile sample document\n", encoding="utf-8")
-    docx = convert(sample, "docx", "documents")
-    pdf = convert(docx, "pdf", "office")
-    if not pdf.read_bytes().startswith(b"%PDF"):
-        raise RuntimeError("Invalid Office PDF")
-    text = convert(pdf, "txt", "text")
-    raw = run(tools["pdftotext"], "-enc", "UTF-8", pdf, "-")
-    if b"Portable" not in raw or "Portable" not in text.read_text(encoding="utf-8"):
-        raise RuntimeError("PDF text was not preserved")
+    failed = []
+
+    def attempt(source, target, folder):
+        try:
+            return convert(source, target, folder)
+        except Exception as error:
+            failed.append(f"{source.name} -> {target}")
+            traceback.print_exception(error)
+            return None
+
     png = convert(convert(sample, "pdf", "native"), "png", "raster")
-    ocr = convert(png, "txt", "ocr")
-    if "portable" not in ocr.read_text(encoding="utf-8").lower():
-        raise RuntimeError(f"OCR did not recover sample text: {ocr.read_bytes()!r}")
+    try:
+        docx = convert(sample, "docx", "documents")
+        pdf = convert(docx, "pdf", "office")
+        if not pdf.read_bytes().startswith(b"%PDF"):
+            raise RuntimeError("Invalid Office PDF")
+        text = convert(pdf, "txt", "text")
+        raw = run(tools["pdftotext"], "-enc", "UTF-8", pdf, "-")
+        if b"Portable" not in raw or "Portable" not in text.read_text(encoding="utf-8"):
+            raise RuntimeError("PDF text was not preserved")
+    except Exception as error:
+        failed.append("Office and PDF text")
+        traceback.print_exception(error)
+    try:
+        ocr = convert(png, "txt", "ocr")
+        if "portable" not in ocr.read_text(encoding="utf-8").lower():
+            raise RuntimeError(f"OCR did not recover sample text: {ocr.read_bytes()!r}")
+    except Exception as error:
+        failed.append("OCR")
+        traceback.print_exception(error)
     for fmt in ("psd", "jxl", "jp2", "exr", "pcx"):
-        image = convert(png, fmt, "images")
-        if not convert(image, "png", "from-" + fmt).read_bytes().startswith(b"\x89PNG"):
-            raise RuntimeError(f"Invalid {fmt} round trip")
-    md = work / "slides.md"
-    md.write_text("# Rile\n\nPortable slide test\n", encoding="utf-8")
-    convert(md, "rst", "markup")
-    slides = convert(md, "pptx", "slides")
-    with zipfile.ZipFile(slides) as deck:
-        deck.getinfo("ppt/presentation.xml")
+        try:
+            image = convert(png, fmt, "images")
+            if not convert(image, "png", "from-" + fmt).read_bytes().startswith(b"\x89PNG"):
+                raise RuntimeError(f"Invalid {fmt} round trip")
+        except Exception as error:
+            failed.append(fmt)
+            traceback.print_exception(error)
+    try:
+        md = work / "slides.md"
+        md.write_text("# Rile\n\nPortable slide test\n", encoding="utf-8")
+        convert(md, "rst", "markup")
+        slides = convert(md, "pptx", "slides")
+        with zipfile.ZipFile(slides) as deck:
+            deck.getinfo("ppt/presentation.xml")
+    except Exception as error:
+        failed.append("Pandoc")
+        traceback.print_exception(error)
     book = convert(sample, "epub", "books")
     for fmt in ("mobi", "azw3"):
-        if b"BOOKMOBI" not in convert(book, fmt, "books").read_bytes()[:100]:
-            raise RuntimeError(f"Invalid {fmt} e-book")
-    clip = work / "silent.mp4"
-    run(tools["ffmpeg"], "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
-        "color=c=blue:s=160x120:r=25", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-        "-t", "0.6", "-c:v", "libx264", "-c:a", "aac", clip)
-    for fmt in ("mp3 wav flac m4a aac ogg opus aiff ac3 eac3 wv tta w64 m4r wma "
-                "mp4 webm mkv mov avi m4v flv wmv mpg ogv 3gp ts gif png jpg webp").split():
-        convert(clip, fmt, "media")
+        try:
+            if b"BOOKMOBI" not in convert(book, fmt, "books").read_bytes()[:100]:
+                raise RuntimeError(f"Invalid {fmt} e-book")
+        except Exception as error:
+            failed.append(fmt)
+            traceback.print_exception(error)
+    try:
+        clip = work / "silent.mp4"
+        run(tools["ffmpeg"], "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+            "color=c=blue:s=160x120:r=25", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+            "-t", "0.6", "-c:v", "libx264", "-c:a", "aac", clip)
+        for fmt in ("mp3 wav flac m4a aac ogg opus aiff ac3 eac3 wv tta w64 m4r wma "
+                    "mp4 webm mkv mov avi m4v flv wmv mpg ogv 3gp ts gif png jpg webp").split():
+            attempt(clip, fmt, "media")
+    except Exception as error:
+        failed.append("Audio and video")
+        traceback.print_exception(error)
     subtitles = work / "sample.srt"
     subtitles.write_text("1\n00:00:00,000 --> 00:00:00,500\nExample\n", encoding="utf-8")
     for fmt in ("vtt", "ass", "lrc"):
-        convert(subtitles, fmt, "subtitles")
+        attempt(subtitles, fmt, "subtitles")
     if sample.read_text(encoding="utf-8").splitlines()[0] != "Portable conversion test":
         raise RuntimeError("Source changed")
+    if failed:
+        raise RuntimeError(f"Failed conversions: {', '.join(failed)}")
     print("All seven packaged tools passed with a system-only PATH.")
 
 
 if __name__ == "__main__":
+    # A redirected Windows console may default to a legacy code page.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="Rile check ") as tmp:
         check(Path(sys.argv[1]).resolve(), Path(tmp).resolve())
