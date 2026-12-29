@@ -544,7 +544,7 @@ impl Desktop {
                     )
                 })
             {
-                "Install FFmpeg for media conversion".to_owned()
+                "FFmpeg unavailable   ·   Check Engines".to_owned()
             } else if !self.engines.has("magick")
                 && self.queue.iter().any(|p| {
                     catalog::category(&detect(p)) == "image" && !catalog::native_image(&detect(p))

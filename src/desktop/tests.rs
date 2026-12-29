@@ -480,3 +480,22 @@ fn wheel_supports_7z_and_rar_with_no_external_programs() {
         assert!(options.contains(&other));
     }
 }
+
+#[test]
+fn empty_manual_target_is_a_compact_prompt_in_both_themes() {
+    use quick::popup::*;
+    let fonts = fonts();
+    for dark in [false, true] {
+        let view = View {
+            dark,
+            caption: "Drag files here".into(),
+            hint: "Esc to close".into(),
+            ..Default::default()
+        };
+        let pixels = render(&view, SIZE as u32, &fonts).unwrap();
+        // Faint pixels still allow Explorer to deliver DragEnter at an edge.
+        assert!(pixels.pixel(172, 40).unwrap().alpha() < 5);
+        assert_eq!(pixels.pixel(172, 180).unwrap().alpha(), 255);
+        assert_eq!(target(pos2(172., 180.), &[]), None);
+    }
+}

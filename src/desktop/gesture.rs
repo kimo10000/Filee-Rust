@@ -1,6 +1,7 @@
 //! The Windows tray and OLE drop target run on their own STA. Explorer can
 //! perform a complete drag even when the main eframe viewport is hidden.
 use super::*;
+mod cancel;
 #[cfg(test)]
 mod interaction;
 mod layer;
@@ -49,6 +50,7 @@ use windows_sys::{
 };
 
 const CLASS: *const u16 = w!("Rile.QuickDrop");
+const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 const TRAY: u32 = WM_APP + 17;
 const REOPEN: u32 = WM_APP + 18;
 const ACTION: u32 = WM_APP + 19;
@@ -104,6 +106,7 @@ pub(super) fn reopen(show: bool) -> anyhow::Result<bool> {
 }
 enum Drag {
     Enter(Vec<PathBuf>),
+    Unsupported,
     Leave,
     Cancel,
     Drop(Vec<PathBuf>, &'static str),
@@ -228,7 +231,7 @@ impl IDropTarget_Impl for Target_Impl {
         &self,
         data: Ref<'_, IDataObject>,
         _: MODIFIERKEYS_FLAGS,
-        _: &POINTL,
+        pt: &POINTL,
         e: *mut DROPEFFECT,
     ) -> WinResult<()> {
         let paths = files(&data);
@@ -238,8 +241,13 @@ impl IDropTarget_Impl for Target_Impl {
             || data
                 .as_ref()
                 .is_some_and(|object| unsafe { object.QueryGetData(&file_format()).is_ok() });
-        accept(e, offered);
-        let _ = self.0.send(Drag::Enter(paths));
+        // Never advertise a copy while over Cancel, even on first entry.
+        accept(e, offered && self.1.pick(pt).is_some());
+        let _ = self.0.send(if offered {
+            Drag::Enter(paths)
+        } else {
+            Drag::Unsupported
+        });
         Ok(())
     }
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> WinResult<()> {
@@ -284,11 +292,19 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 PostMessageW(hwnd, RECOVER, 0, 0);
                 0
             }
-            TRAY if matches!(lp as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU) => {
+            TRAY if matches!(
+                lp as u32,
+                WM_LBUTTONUP | NIN_SELECT | NIN_KEYSELECT | WM_RBUTTONUP | WM_CONTEXTMENU
+            ) =>
+            {
                 PostMessageW(
                     hwnd,
                     ACTION,
-                    if lp as u32 == WM_LBUTTONUP { 5 } else { 2 },
+                    if matches!(lp as u32, WM_RBUTTONUP | WM_CONTEXTMENU) {
+                        2
+                    } else {
+                        1
+                    },
                     0,
                 );
                 0
@@ -344,7 +360,7 @@ fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
     for (slot, v) in data
         .szTip
         .iter_mut()
-        .zip("Rile  ·  Ctrl + drag to convert".encode_utf16())
+        .zip("Rile  ·  Click to open Home  ·  Ctrl + drag to convert".encode_utf16())
     {
         *slot = v;
     }
@@ -365,6 +381,8 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
         if menu.is_null() {
             return 0;
         }
+        AppendMenuW(menu, MF_STRING, 1, w!("Open Home"));
+        SetMenuDefaultItem(menu, 1, 0);
         AppendMenuW(
             menu,
             if available { MF_STRING } else { MF_GRAYED },
@@ -384,7 +402,6 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
             w!("Ctrl + drag"),
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, 1, w!("Open Home"));
         AppendMenuW(menu, MF_STRING, 5, w!("Settings"));
         AppendMenuW(menu, MF_STRING, 3, w!("Quit Rile"));
         let mut p = POINT::default();
@@ -610,6 +627,7 @@ fn agent(
         let mut press = quick::Press::default();
         let mut released_at = None;
         let mut preview_until = None;
+        let mut cancel_area = None;
         let mut trace = Trace::default();
         let mut last_trace = None;
         'pump: loop {
@@ -639,7 +657,6 @@ fn agent(
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
                         2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
-                        5 => 4, // left click requests the drop wheel, never Home
                         6 => 3, // close the tray host through the normal Quit path
                         3 | 4 => {
                             trigger.turn(choices.len(), if msg.wParam == 3 { -1 } else { 1 });
@@ -647,6 +664,14 @@ fn agent(
                         }
                         _ => 1,
                     };
+                    if matches!(action, 1 | 3 | 5) {
+                        manual = false;
+                        preview_until = None;
+                        result_until = None;
+                        trigger.cancel();
+                        cancel_area = None;
+                        overlay.hide(hwnd);
+                    }
                     if action == 4 {
                         manual = true;
                     } else if action == 5 {
@@ -752,6 +777,13 @@ fn agent(
                 trigger.turn(choices.len(), 1);
             }
             let opened = trigger.center.is_some() && (was != trigger.center || fresh);
+            if opened
+                || input.press.is_some()
+                || input.escape
+                || !watching && preview_until.is_none()
+            {
+                cancel_area = None;
+            }
             if opened {
                 trace.last = if manual {
                     "Drop wheel open. Drag a local file onto it."
@@ -769,6 +801,16 @@ fn agent(
                 }
                 match event {
                     Drag::Enter(paths) => {
+                        // Only a file drag that actually reached the wheel owns
+                        // the rest of the gesture. Ordinary Ctrl use passes through.
+                        if cancel_area.is_none() && input.down {
+                            match cancel::CancelArea::behind(hwnd) {
+                                Ok(area) => cancel_area = Some(area),
+                                Err(error) => notify(Notice::Problem(format!(
+                                    "Cannot protect drops outside the wheel. Use Esc to cancel. {error}"
+                                ))),
+                            }
+                        }
                         trace.last = if paths.is_empty() {
                             "Drag received. Waiting for a local file path."
                         } else {
@@ -783,11 +825,13 @@ fn agent(
                     Drag::Leave => {
                         trace.last = "The pointer left the wheel before the drop.";
                     }
-                    Drag::Cancel => {
+                    Drag::Unsupported | Drag::Cancel => {
+                        cancel_area = None;
                         preview_until = None;
                         trigger.cancel();
                     }
                     Drag::Drop(paths, target) => {
+                        cancel_area = None;
                         preview_until = None;
                         trigger.cancel();
                         // A delayed data provider may change the available formats.
@@ -831,6 +875,15 @@ fn agent(
             {
                 preview_until = None;
                 trigger.cancel();
+            }
+            if cancel_area.as_mut().is_some_and(|area| {
+                if input.down {
+                    trigger.center.is_none()
+                } else {
+                    area.finished(now)
+                }
+            }) {
+                cancel_area = None;
             }
             if was.is_some() && trigger.center.is_none() && job.is_none() {
                 if input.escape {
@@ -884,11 +937,11 @@ fn agent(
                     hot,
                     caption: match hot {
                         Some(target) => target.to_uppercase(),
-                        None if choices.is_empty() => "Drop files".into(),
+                        None if choices.is_empty() => "Drag files here".into(),
                         None => "Cancel".into(),
                     },
                     hint: if hot.is_none() && !choices.is_empty() {
-                        "Release here".into()
+                        "Release or press Esc".into()
                     } else if choices.len() > 8 {
                         format!("Tab   {} / {}", trigger.page + 1, choices.len().div_ceil(8))
                     } else {
@@ -903,6 +956,7 @@ fn agent(
             };
             let visible = view.is_some();
             if let Err(error) = overlay.update(hwnd, bounds, view, opened, now) {
+                cancel_area = None;
                 trace.last = "Windows could not display the wheel.";
                 preview_until = None;
                 trigger.cancel();
@@ -934,6 +988,7 @@ fn agent(
         if let Some(flag) = cancel {
             flag.store(true, Ordering::Relaxed);
         }
+        drop(cancel_area);
         drop(observer);
         if health.icon {
             Shell_NotifyIconW(NIM_DELETE, &entry);
@@ -1142,7 +1197,7 @@ impl Desktop {
     pub(super) fn windows_status(&self, ui: &mut Ui) {
         if let Some(health) = self.tray_health() {
             ui.small(if health.icon {
-                "Tray icon registered. Check the hidden icons arrow beside the Windows clock."
+                "Click the tray icon to open Home. Right-click for settings and shortcuts."
             } else {
                 "Waiting for the Windows tray. Rile retries every two seconds. Closing now exits."
             });

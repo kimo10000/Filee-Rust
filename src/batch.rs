@@ -216,6 +216,7 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     // also prevents two different sources with the same stem replacing each other.
     let mut names = names.lock().unwrap();
     for (suffix, temp) in products {
+        s.active()?;
         let Some(dst) = names.choose(&folder, &format!("{base}{suffix}"), extension, s.conflict)?
         else {
             continue;

@@ -120,6 +120,18 @@ pub const ENGINES: &[(&str, &[&str])] = &[
     ("pdftotext", &["pdftotext"]),
     ("tesseract", &["tesseract"]),
 ];
+// Relative to the executable's engines/ directory. Each upstream program
+// keeps its own DLLs, models and data files. Match packaging/engines.py.
+const PORTABLE: &[(&str, &str)] = &[
+    ("ffmpeg", "ffmpeg/bin/ffmpeg.exe"),
+    ("magick", "magick/magick.exe"),
+    ("libreoffice", "libreoffice/program/soffice.exe"),
+    ("pandoc", "pandoc/pandoc.exe"),
+    ("calibre", "calibre/ebook-convert.exe"),
+    ("pdftotext", "poppler/Library/bin/pdftotext.exe"),
+    ("tesseract", "tesseract/tesseract.exe"),
+];
+
 pub const TARGETS: &[&str] = &[
     "png", "jpg", "webp", "pdf", "gif", "bmp", "tiff", "ico", "avif", "heic", "qoi", "tga", "ppm",
     "pgm", "pam", "ff", "hdr", "svgz", "svg", "jp2", "jxl", "psd", "exr", "pcx", "txt", "docx",
@@ -174,6 +186,34 @@ pub fn info(id: &str) -> Value {
 #[derive(Clone, Default)]
 pub struct Engines(pub BTreeMap<&'static str, PathBuf>);
 impl Engines {
+    fn packaged(dir: &Path) -> Self {
+        Self(
+            PORTABLE
+                .iter()
+                .filter_map(|&(name, relative)| {
+                    let path = dir.join(relative);
+                    if name == "tesseract"
+                        && !["eng", "ara"].iter().all(|lang| {
+                            dir.join(format!("tesseract/tessdata/{lang}.traineddata"))
+                                .is_file()
+                        })
+                    {
+                        return None;
+                    }
+                    path.is_file().then_some((name, path))
+                })
+                .collect(),
+        )
+    }
+
+    pub fn bundled(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|path| {
+            PORTABLE.iter().any(|&(id, relative)| {
+                id == name && path.ends_with(Path::new("engines").join(relative))
+            })
+        })
+    }
+
     pub fn discover() -> Self {
         let mut result = Self::default();
         let mut dirs = env::split_paths(&env::var_os("PATH").unwrap_or_default())
@@ -182,7 +222,13 @@ impl Engines {
         if let Ok(exe) = env::current_exe()
             && let Some(p) = exe.parent()
         {
-            dirs.insert(0, p.join("engines"));
+            let dir = p.join("engines");
+            // Do not silently mix a partial portable release with unrelated
+            // versions on PATH. Source builds retain local discovery.
+            if cfg!(windows) && dir.join("ENGINES.txt").is_file() {
+                return Self::packaged(&dir);
+            }
+            dirs.insert(0, dir);
         }
         if cfg!(windows) {
             for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
@@ -404,4 +450,43 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
         return engine("ffmpeg", Media);
     }
     Err(String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_engine_paths_and_ocr_data() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("Rile test تحويل/engines");
+        for &(_, relative) in PORTABLE {
+            let exe = dir.join(relative);
+            std::fs::create_dir_all(exe.parent().unwrap())?;
+            std::fs::write(exe, [])?;
+        }
+        assert!(!Engines::packaged(&dir).has("tesseract"));
+        let data = dir.join("tesseract/tessdata");
+        std::fs::create_dir_all(&data)?;
+        for name in ["eng", "ara"] {
+            std::fs::write(data.join(format!("{name}.traineddata")), [])?;
+        }
+        let e = Engines::packaged(&dir);
+        assert_eq!(e.0.len(), ENGINES.len());
+        for &(id, _) in ENGINES {
+            assert!(e.bundled(id), "{id}");
+        }
+        for (from, to, expected) in [
+            ("mp4", "mp3", Route::Media),
+            ("psd", "png", Route::ViaPng),
+            ("pptx", "pdf", Route::Office),
+            ("md", "pptx", Route::Pandoc),
+            ("epub", "azw3", Route::Calibre),
+            ("pdf", "txt", Route::PdfText),
+            ("png", "txt", Route::Ocr),
+        ] {
+            assert_eq!(route(from, to, &e), Ok(expected));
+        }
+        Ok(())
+    }
 }

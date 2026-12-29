@@ -29,8 +29,18 @@ impl IDropSource_Impl for Source_Impl {
         let mut at = POINT::default();
         // SAFETY: never drop the test file onto another application.
         unsafe {
-            if GetCursorPos(&mut at) != 0 && WindowFromPoint(at) as isize == self.wheel {
-                return DRAGDROP_S_DROP;
+            if GetCursorPos(&mut at) != 0 {
+                let target = WindowFromPoint(at);
+                let wheel = self.wheel as HWND;
+                let guard = FindWindowW(w!("STATIC"), w!("Rile cancel drop"));
+                if target == wheel
+                    || (!guard.is_null()
+                        && target == guard
+                        && GetWindowThreadProcessId(guard, null_mut())
+                            == GetWindowThreadProcessId(wheel, null_mut()))
+                {
+                    return DRAGDROP_S_DROP;
+                }
             }
         }
         DRAGDROP_S_CANCEL
@@ -77,7 +87,7 @@ impl Drop for Release {
 }
 
 #[test]
-fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
+fn hosted_windows_ctrl_drag_cancel_and_convert() -> anyhow::Result<()> {
     let env = |name| std::env::var(name).unwrap_or_default();
     if env("GITHUB_ACTIONS") != "true"
         || env("RUNNER_ENVIRONMENT") != "github-hosted"
@@ -140,44 +150,69 @@ fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
                 SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
             let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
             assert_eq!(shell_paths(&data)?.len(), 1);
-            let source: IDropSource = Source {
-                wheel,
-                start: Instant::now(),
-            }
-            .into();
-            let release = Release;
-            assert!(ctrl_mouse(true));
-            let driver = thread::spawn(move || {
-                let _release = release;
-                thread::sleep(Duration::from_millis(120));
-                SetCursorPos(at.x + 80, at.y);
-                for _ in 0..100 {
-                    thread::sleep(Duration::from_millis(20));
-                    let mut r = RECT::default();
-                    if IsWindowVisible(wheel as HWND) != 0
-                        && GetWindowRect(wheel as HWND, &mut r) != 0
-                    {
-                        let x = (r.left + r.right) / 2;
-                        let y = r.top + (r.bottom - r.top) * 14 / 100;
-                        SetCursorPos(x, (r.top + r.bottom) / 2 - 6);
-                        thread::sleep(Duration::from_millis(180));
-                        SetCursorPos(x, y);
-                        thread::sleep(Duration::from_millis(250));
-                        return true;
-                    }
+            for cancel in [true, false] {
+                let source: IDropSource = Source {
+                    wheel,
+                    start: Instant::now(),
                 }
-                false
-            });
-            let mut effect = DROPEFFECT_NONE;
-            let result = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
-            let opened = driver.join().unwrap();
-            SetCursorPos(old.x, old.y);
-            assert!(
-                opened,
-                "the real Ctrl + button path did not display the wheel"
-            );
-            assert_eq!(result, DRAGDROP_S_DROP);
-            assert_eq!(effect.0, DROPEFFECT_COPY.0);
+                .into();
+                let release = Release;
+                assert!(ctrl_mouse(true));
+                let driver = thread::spawn(move || {
+                    let _release = release;
+                    thread::sleep(Duration::from_millis(120));
+                    SetCursorPos(at.x + 80, at.y);
+                    for _ in 0..100 {
+                        thread::sleep(Duration::from_millis(20));
+                        let mut r = RECT::default();
+                        if IsWindowVisible(wheel as HWND) != 0
+                            && GetWindowRect(wheel as HWND, &mut r) != 0
+                        {
+                            let x = (r.left + r.right) / 2;
+                            let y = r.top + (r.bottom - r.top) * 14 / 100;
+                            SetCursorPos(x, (r.top + r.bottom) / 2 - 6);
+                            thread::sleep(Duration::from_millis(180));
+                            SetCursorPos(x, y);
+                            thread::sleep(Duration::from_millis(250));
+                            if cancel {
+                                // A transparent corner must reject a drop even though
+                                // it is not part of the painted wheel.
+                                let corner = POINT {
+                                    x: r.left + 6,
+                                    y: r.top + 6,
+                                };
+                                SetCursorPos(corner.x, corner.y);
+                                thread::sleep(Duration::from_millis(120));
+                                let guard = FindWindowW(w!("STATIC"), w!("Rile cancel drop"));
+                                return !guard.is_null() && WindowFromPoint(corner) == guard;
+                            }
+                            return true;
+                        }
+                    }
+                    false
+                });
+                let mut effect = DROPEFFECT_NONE;
+                let result = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
+                let opened = driver.join().unwrap();
+                SetCursorPos(old.x, old.y);
+                assert!(
+                    opened,
+                    "the real Ctrl + button path did not display the wheel"
+                );
+                if cancel {
+                    assert!(result == DRAGDROP_S_CANCEL || result == DRAGDROP_S_DROP);
+                    assert_eq!(effect.0, DROPEFFECT_NONE.0);
+                    thread::sleep(Duration::from_millis(400));
+                    assert_eq!(IsWindowVisible(wheel as HWND), 0);
+                    assert!(FindWindowW(w!("STATIC"), w!("Rile cancel drop")).is_null());
+                    assert_eq!(std::fs::read_dir(temp.path())?.count(), 1);
+                    assert!(file.is_file());
+                    SetCursorPos(at.x, at.y);
+                } else {
+                    assert_eq!(result, DRAGDROP_S_DROP);
+                    assert_eq!(effect.0, DROPEFFECT_COPY.0);
+                }
+            }
             let mut converted = false;
             while let Ok(notice) = notices.recv_timeout(Duration::from_secs(5)) {
                 match notice {
@@ -193,7 +228,7 @@ fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
             assert!(converted && file.is_file() && file.with_extension("jpg").is_file());
             writeln!(
                 std::io::stdout(),
-                "Hosted Windows Ctrl input, OLE drag, wheel hit and JPEG conversion passed"
+                "Hosted Windows Ctrl input, off-wheel cancellation and JPEG conversion passed"
             )?;
         } else {
             writeln!(

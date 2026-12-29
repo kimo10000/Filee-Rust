@@ -315,6 +315,12 @@ pub mod popup {
         if let Some(percent) = v.progress {
             let dash = 2. * std::f32::consts::PI * 56. * percent.min(100) as f32 / 100.;
             write!(svg,r#"<circle r="69" fill="{bg}"/><circle r="56" stroke="{edge}" stroke-width="6" fill="none"/><circle r="56" stroke="{accent}" stroke-width="6" fill="none" stroke-dasharray="{dash} 400" transform="rotate(-90)" stroke-linecap="round"/>"#).ok()?;
+        } else if v.options.is_empty() {
+            // The explicit Show wheel action has no formats until a file
+            // arrives. Keep a generous OLE hit area around a compact prompt.
+            write!(svg, r#"<rect x="-172" y="-172" width="344" height="344" fill="{bg}" fill-opacity=".01"/>
+                <rect x="-122" y="-78" width="244" height="142" rx="18" fill="{bg}" stroke="{edge}" stroke-width="2"/>
+                <path d="M-14 -38 V-31 Q-14 -27 -10 -27 H10 Q14 -27 14 -31 V-38 M0 -54 V-35 M-7 -42 L0 -35 L7 -42" stroke="{accent}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#).ok()?;
         } else {
             write!(svg, r#"<circle r="159" fill="{bg}"/>"#).ok()?;
             let step = TAU / v.options.len().max(1) as f32;
@@ -348,7 +354,7 @@ pub mod popup {
             fg,
             &v.caption,
         );
-        text(&mut svg, 0., 20., 11, muted, &v.hint);
+        text(&mut svg, 0., 21., 12, muted, &v.hint);
         svg.push_str("</g></svg>");
         let tree = usvg::Tree::from_str(&svg, fonts).ok()?;
         let mut pixels = tiny_skia::Pixmap::new(size, size)?;

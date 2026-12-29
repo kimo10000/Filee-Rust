@@ -1,4 +1,4 @@
-//! Optional local applications. Invoke binaries by resolved path without a
+//! Bundled or locally discovered applications. Invoke binaries by resolved path without a
 //! shell, and always stage their result before publishing it.
 use crate::{
     Settings,
@@ -17,6 +17,27 @@ use std::{
 pub fn command(tool: &str, e: &Engines) -> Result<Command> {
     let path = e.0.get(tool).with_context(|| format!("Missing {tool}"))?;
     let mut cmd = Command::new(path);
+    // Keep settings local to the helper process. PATH or global settings
+    // from another installation must not override the packaged data.
+    if e.bundled(tool) {
+        let bin = path.parent().context("Invalid bundled engine path")?;
+        cmd.current_dir(bin);
+        match tool {
+            "magick" => {
+                cmd.env("MAGICK_HOME", bin)
+                    .env("MAGICK_CONFIGURE_PATH", bin)
+                    .env_remove("MAGICK_CODER_MODULE_PATH");
+            }
+            "tesseract" => {
+                cmd.env("TESSDATA_PREFIX", bin.join("tessdata"));
+            }
+            "calibre" => {
+                cmd.env_remove("CALIBRE_DEVELOP_FROM")
+                    .env_remove("CALIBRE_OVERRIDE_DATABASE_PATH");
+            }
+            _ => {}
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -153,7 +174,11 @@ fn media(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
             "-map",
             "0:s:0",
             "-c:s",
-            if to == "vtt" { "webvtt" } else { to },
+            match to {
+                "vtt" => "webvtt",
+                "lrc" => "subrip",
+                _ => to,
+            },
         ]);
     } else {
         cmd.args(["-map", "0:v:0"]);
@@ -245,6 +270,12 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
         Route::Calibre => {
             let mut c = command("calibre", e)?;
             c.arg(src).arg(dst);
+            if e.bundled("calibre") {
+                c.env(
+                    "CALIBRE_CONFIG_DIRECTORY",
+                    dst.with_file_name("calibre-profile"),
+                );
+            }
             run(c, s)
         }
         Route::Ocr => {
@@ -262,6 +293,9 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
                 c.arg(raster);
             }
             c.arg(base);
+            if e.bundled("tesseract") {
+                c.args(["-l", "eng+ara"]);
+            }
             run(c, s)?;
             ensure!(dst.exists(), "OCR produced no text");
             Ok(())

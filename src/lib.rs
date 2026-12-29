@@ -244,7 +244,11 @@ fn plan(source: &Path, to: &str, e: &Engines) -> Result<Route> {
         if tool.is_empty() {
             anyhow::anyhow!("No conversion from .{from} to .{to}")
         } else {
-            anyhow::anyhow!("Install {tool} locally to convert .{from} to .{to}")
+            if cfg!(windows) {
+                anyhow::anyhow!("Missing {tool} for .{from} to .{to}. Extract the complete Windows ZIP, including the engines folder.")
+            } else {
+                anyhow::anyhow!("Missing {tool} for .{from} to .{to}. Check local engines.")
+            }
         }
     })
 }

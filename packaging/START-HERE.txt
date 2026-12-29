@@ -1,35 +1,32 @@
-Rile 0.3.0 for Windows 10 and 11 (x64)
+Rile 0.4.0 for Windows x64
 
-Create, extract and repack 7z and RAR archives directly in Rile.
-These formats work offline without WinRAR or 7-Zip.
+Download Rile-0.4.0-Windows-x64-Tray.zip. It contains the app, the
+command line and all seven conversion tools. No separate installation,
+administrator access or first-run download is needed. The Engine-Sources
+ZIP is for developers only.
 
-1. Quit any older version from the tray menu.
-2. Extract the entire ZIP to a permanent folder. Run rile-desktop.exe
-   as a regular user. The portable build is unsigned.
-3. Look beside the clock or under the hidden icons arrow. Rile starts
-   in the tray without opening Home, a console or a taskbar window.
+1. Quit the older version from its tray menu.
+2. Extract the entire ZIP to a permanent location with a short path.
+   Keep the engines folder beside both executables.
+3. Run rile-desktop.exe. Click the tray icon beside the clock or under
+   the hidden icons arrow to open Home. Closing Home returns to the tray.
 
-Right-click the tray icon and choose Settings.
+Hold Ctrl while dragging files in Explorer. Release over a format to
+convert. Press Tab to see more formats. Once Rile receives the file,
+release in the center, between formats or outside the wheel to cancel.
+Esc also cancels the drag. Canceled drops create no converted file
+and do not fall through to Explorer as a copy.
 
-- General lets you turn on Start with Windows for your account.
-  It is off by default. If you move or upgrade Rile, select Use this
-  copy to update an existing startup entry.
-- Appearance offers light and dark themes and six accent colors.
-- Saving lets you keep results beside the original or select a folder
-  for quick drops and new batches. Save to in the editor changes only
-  the current batch. Presets can specify their own destination.
+Right-click the tray icon for Settings, Show drop wheel, Ctrl + drag
+and Quit Rile. Turn off Ctrl + drag to use Explorer's normal copy
+gesture everywhere. Home also accepts clicks, Ctrl+O and plain drops.
 
-Hold Ctrl while dragging local files or folders in Explorer. Release
-over a format to convert, or use Tab to switch pages. Drop a single
-archive on Extract to unpack it or on another archive format to repack.
-Release in the center or press Esc to cancel and stay in the tray.
+Open Engines to check the seven included tools. They cover audio,
+video, subtitles, extra image formats, Office layouts, markup, e-books,
+PDF text and English and Arabic OCR. File support depends on the
+format, codec and contents. See engines/ENGINES.txt for credits.
 
-Left-click the tray icon to show the wheel for 20 seconds without Ctrl.
-Right-click to open Home, pause Ctrl + drag or quit Rile. Closing Home
-returns to the tray.
-
-Use single-volume archives without passwords. Extraction is limited
-to 4 GiB and 50,000 entries. A RAR containing a zero-byte file uses
-uncompressed RAR4 for compatibility. Other RAR outputs use RAR5.
-Optional media, office and OCR conversions still need their local
-engines. Open Home and select Engines to check availability.
+The portable build is unsigned. Use trusted input files. Existing
+preferences and history stay in your profile. If Start with Windows
+was enabled, open Settings, General and select Use this copy after
+moving or upgrading. The optional CLI is rile.exe.

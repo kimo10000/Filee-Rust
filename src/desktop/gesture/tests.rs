@@ -128,8 +128,8 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
                     pointer.modifier = false;
                 }
                 3 => {
-                    assert!(!opened.get(), "a tray click must not open Home");
-                    assert_ne!(IsWindowVisible(hwnd), 0);
+                    assert!(opened.get(), "a tray click opens Home");
+                    assert_eq!(IsWindowVisible(hwnd), 0, "no wheel on tray click");
                     if icon.get() {
                         let data = NOTIFYICONDATAW {
                             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -263,6 +263,7 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
                     pointer.press = Some(pointer.at);
                 }
                 4 | 6 | 10 => {
+                    assert!(FindWindowW(w!("STATIC"), w!("Rile cancel drop")).is_null());
                     assert_eq!(IsWindowVisible(hwnd), 0, "stale wheel at {tick}");
                     assert!(!completed.get());
                     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
@@ -300,6 +301,8 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
                     let mut effect = DROPEFFECT_COPY;
                     let keys = MODIFIERKEYS_FLAGS(0);
                     if matches!(tick, 8 | 12) {
+                        let guard = FindWindowW(w!("STATIC"), w!("Rile cancel drop"));
+                        assert!(!guard.is_null() && IsWindowVisible(guard) != 0);
                         target.DragOver(keys, pt, &mut effect).unwrap();
                         assert_eq!(effect.0, DROPEFFECT_COPY.0);
                     } else {
@@ -309,6 +312,10 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
                         let data: IDataObject = item.BindToHandler(None, &BHID_DataObject).unwrap();
                         if matches!(tick, 7 | 11) {
                             target.DragEnter(&data, keys, pt, &mut effect).unwrap();
+                            assert_eq!(
+                                effect.0, DROPEFFECT_NONE.0,
+                                "center must never offer a copy"
+                            );
                         } else {
                             target.Drop(&data, keys, pt, &mut effect).unwrap();
                             let expected = if tick == 9 {

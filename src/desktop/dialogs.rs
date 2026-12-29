@@ -132,41 +132,64 @@ impl Desktop {
                     }
                 }
                 Dialog::Engines => {
-                    ui.label("Built in     Images, PDF, text, tables and archives");
-                    ui.label(
-                        RichText::new(
-                            "Additional formats appear when these programs are installed locally.",
-                        )
-                        .color(t.sub),
-                    );
-                    for &(name, _) in catalog::ENGINES {
-                        ui.horizontal(|ui| {
-                            ui.add_sized(
-                                [128., 23.],
-                                Label::new(RichText::new(name).font(bold(13.))).halign(Align::Min),
-                            );
-                            if let Some(path) = self.engines.0.get(name) {
-                                ui.colored_label(t.accent, "Available")
-                                    .on_hover_text(path.display().to_string());
-                            } else {
-                                ui.colored_label(t.sub, "Not found");
+                    let bundled = catalog::ENGINES
+                        .iter()
+                        .filter(|(name, _)| self.engines.bundled(name))
+                        .count();
+                    let ready = self.engines.0.len();
+                    let total = catalog::ENGINES.len();
+                    let status = if bundled == total {
+                        "All tools are included and ready offline.".to_string()
+                    } else if cfg!(windows) && ready < total {
+                        "Extract the full Windows ZIP with its engines folder.".to_string()
+                    } else {
+                        "Images, PDF, text, tables and archives are built in.".to_string()
+                    };
+                    ui.label(RichText::new(status).color(t.sub));
+                    Grid::new("engine-state")
+                        .num_columns(3)
+                        .spacing([16., 12.])
+                        .show(ui, |ui| {
+                            for (id, label, purpose) in [
+                                ("ffmpeg", "FFmpeg", "Audio and video"),
+                                ("magick", "ImageMagick", "Extra image formats"),
+                                ("libreoffice", "LibreOffice", "Office layouts"),
+                                ("pandoc", "Pandoc", "Rich documents"),
+                                ("calibre", "calibre", "E-books"),
+                                ("pdftotext", "Poppler", "PDF text"),
+                                ("tesseract", "Tesseract", "Image to text"),
+                            ] {
+                                ui.label(RichText::new(label).font(bold(13.)));
+                                ui.label(purpose);
+                                if let Some(path) = self.engines.0.get(id) {
+                                    let state = if self.engines.bundled(id) {
+                                        "Included"
+                                    } else {
+                                        "Local"
+                                    };
+                                    ui.colored_label(t.accent, state)
+                                        .on_hover_text(path.display().to_string());
+                                } else {
+                                    ui.colored_label(t.sub, "Missing");
+                                }
+                                ui.end_row();
                             }
-                            ui.label(match name {
-                                "ffmpeg" => "Audio and video",
-                                "magick" => "RAW and extra images",
-                                "libreoffice" => "Office layouts",
-                                "pandoc" => "Rich documents",
-                                "calibre" => "E-books",
-                                "pdftotext" => "PDF text",
-                                "tesseract" => "OCR",
-                                _ => "",
-                            });
                         });
-                    }
-                    if ui.button("Scan again").clicked() {
-                        self.engines = Engines::discover();
-                        self.reset_view()
-                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_sized([104., 32.], Button::new("Scan again"))
+                            .clicked()
+                        {
+                            self.engines = Engines::discover();
+                            self.reset_view();
+                            #[cfg(windows)]
+                            if let Some(tray) = &self.tray {
+                                let _ = tray.send.send((self.prefs.clone(), self.engines.clone()));
+                            }
+                        }
+                        ui.label(format!("{ready} of {total} available"));
+                    });
                 }
                 Dialog::Options => {
                     ScrollArea::vertical()

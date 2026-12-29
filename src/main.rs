@@ -61,7 +61,7 @@ enum Action {
     Formats { format: Option<String> },
     /// List built-in conversion profiles
     Presets,
-    /// Show optional local programs and their paths
+    /// Show bundled and local programs and their paths
     Engines,
     /// Print the installed version
     Version,
@@ -315,7 +315,7 @@ fn execute(cli: Cli) -> Result<u8> {
             let list = catalog::ENGINES
                 .iter()
                 .map(
-                    |(id, _)| json!({"id":id,"installed":engines.has(id),"path":engines.0.get(id)}),
+                    |(id, _)| json!({"id":id,"installed":engines.has(id),"bundled":engines.bundled(id),"path":engines.0.get(id)}),
                 )
                 .collect::<Vec<_>>();
             if machine {
