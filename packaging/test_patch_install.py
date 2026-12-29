@@ -13,8 +13,6 @@ with (payload / "THIRD-PARTY-NOTICES.txt").open("ab") as f:
     f.write(b"patch test")
 (payload / "fixture.txt").write_text("test")
 (catalog / "cleanup.iss").write_text("; test")
-make_delta(original/"rile-desktop.exe",original/"rile.exe",stage/"pe.probe")
-print("PE roundtrip bytes", (stage/"pe.probe").stat().st_size)
 report = prepare(original,payload,stage)
 print(report["changed"])
 patch = compile_setup(catalog,work,PATCH_NAME,stage)

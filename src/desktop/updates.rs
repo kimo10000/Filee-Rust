@@ -222,7 +222,13 @@ fn download(
         .prefix("Rile-")
         .suffix(".exe")
         .tempfile_in(dir)?;
-    receive(http::open(&build.package.path)?, &mut temp, build, stop, report)?;
+    receive(
+        http::open(&build.package.path)?,
+        &mut temp,
+        build,
+        stop,
+        report,
+    )?;
     temp.as_file().sync_all()?;
     Ok(temp.into_temp_path())
 }
@@ -637,7 +643,10 @@ mod tests {
         let previous = std::env::var("RILE_TEST_BASE")?;
         let build = select(latest()?, &previous)?.context("Missing public update")?;
         ensure!(build.version == CURRENT, "Latest release changed");
-        let full = build.full.as_ref().context("Expected a smaller incremental update")?;
+        let full = build
+            .full
+            .as_ref()
+            .context("Expected a smaller incremental update")?;
         println!(
             "Selected {} ({} bytes, full size {} bytes)",
             build.package.path, build.package.bytes, full.bytes

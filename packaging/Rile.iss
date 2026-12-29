@@ -69,8 +69,8 @@ begin
 end;
 
 #if GetEnv("RILE_DELTA_FILES") != ""
-; Rebuild into Setup's private staging directory. Only the regular [Files]
-; step can change the installation, so standard Setup rollback still applies.
+// Rebuild into Setup's private staging directory. Only the regular [Files]
+// step can change the installation, so standard Setup rollback still applies.
 function ApplyDelta(Flags: Int64; Source, Patch, Output: String): LongBool;
   external 'ApplyDeltaW@{sys}\msdelta.dll stdcall delayload';
 
@@ -109,7 +109,7 @@ begin
         'Software\Microsoft\Windows\CurrentVersion\Uninstall\Kimo10000.Rile_is1',
         'DisplayVersion', Installed) or (Installed <> '{#GetEnv("RILE_BASE")}') then
       RaiseException('Installed version mismatch');
-    #include GetEnv("RILE_DELTA_CODE")
+#include GetEnv("RILE_DELTA_CODE")
   except
     Log(GetExceptionMessage);
     Result := 'This update needs the original Rile v{#GetEnv("RILE_BASE")} files. ' +
