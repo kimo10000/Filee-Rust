@@ -10,6 +10,30 @@ import traceback
 import zipfile
 
 
+def set_ocr_utf8(exe, scratch):
+    # Tesseract 5.5.6 canonicalizes model paths through the process code page.
+    # Request UTF-8 for this executable only, preserving its existing manifest.
+    sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    mt = max(sdk.glob("10.*/x64/mt.exe"))
+    original = scratch / "tesseract-original.manifest"
+    utf8 = scratch / "tesseract-utf8.manifest"
+    utf8.write_text("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>""", encoding="utf-8")
+    read = subprocess.run([mt, "-nologo", f"-inputresource:{exe};#1", f"-out:{original}"],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print("Tesseract manifest", read.returncode, read.stdout, flush=True)
+    if read.returncode == 0:
+        print(original.read_bytes()[:1500], flush=True)
+    inputs = [original, utf8] if read.returncode == 0 else [utf8]
+    subprocess.run([mt, "-nologo", "-manifest", *inputs, f"-outputresource:{exe};#1"], check=True)
+
+
 def check(root, work):
     cli = root / "rile.exe"
     system = Path(os.environ["SystemRoot"])
@@ -42,6 +66,7 @@ def check(root, work):
     sample.write_text("Portable conversion test\nRile sample document\n", encoding="utf-8")
     png = convert(convert(sample, "pdf", "native"), "png", "raster")
     exe = tools["tesseract"]
+    set_ocr_utf8(exe, work)
     source = work / "صورة.png"
     source.write_bytes(png.read_bytes())
     ocr = work / "النتيجة.txt"
