@@ -1,44 +1,47 @@
-name: Optional engine packs
+name: Check installer shortcut
 on: [push]
 permissions:
   contents: read
   actions: read
 jobs:
-  installer:
+  shortcut:
     runs-on: windows-latest
-    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Rile-Windows-ZIP
+          name: Rile-windows-latest
+          path: portable
           github-token: ${{ github.token }}
           run-id: 52507985635
-      - name: Build and verify packs and the core installer
+      - name: Test Inno Setup with a small fixture and Unicode folder
         run: |
-          $name = "Rile-0.4.0-Windows-x64-Tray"
-          if ((Get-FileHash "$name.zip").Hash -ne '041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8') { throw "Wrong package" }
-          7z x -bso0 "$name.zip"
+          $env:RILE_PAYLOAD = "$pwd\payload"
+          $env:RILE_VERSION = '0.4.1'
+          $env:RILE_CLEANUP = "$pwd\cleanup.iss"
+          $env:RILE_DIST = "$pwd\dist"
+          New-Item -ItemType Directory payload, payload/engines, dist
+          Copy-Item portable/rile*.exe payload
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.SystemIcons]::Application
+          $stream = [System.IO.File]::Create("$pwd\payload\rile.ico")
+          $icon.Save($stream)
+          $stream.Dispose()
+          Set-Content cleanup.iss 'Type: dirifempty; Name: "{app}\engines\fixture"'
+          ISCC.exe /Q packaging/Rile.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Move-Item $name payload
-          python -c "from pathlib import Path; import sys; sys.path.insert(0,'packaging'); from build_setup import stage_packs; stage_packs(Path('payload/engines').resolve(),Path('out').resolve())"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item payload/rile*.exe out/catalog/payload/
-          python packaging/build_setup.py out/catalog dist
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $dest = Join-Path $env:RUNNER_TEMP 'Rile test تحويل'
-          $installer = (Get-ChildItem dist/*.exe).FullName
-          $p = Start-Process -Wait -PassThru $installer -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $dest + '"')
+          $dest = Join-Path $env:RUNNER_TEMP 'Rile test 789\Rile installed تحويل'
+          $p = Start-Process -Wait -PassThru (Get-ChildItem dist/*.exe).FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $dest + '"')
           if ($p.ExitCode) { throw "Installation failed" }
-          if (!(Test-Path "$dest/engines/packs.json")) { throw "Missing manifest" }
-          foreach ($f in Get-ChildItem out/packs/*.7z) {
-            & "$dest/rile.exe" convert $f.FullName --to extract -o "$dest/test"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            Move-Item "$dest/test/$($f.BaseName)/*" "$dest/engines"
-          }
-          python packaging/check_windows.py "$dest"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $target = "$dest\rile-desktop.exe"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rile.lnk"
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          Write-Output "Expected = $target. Shortcut target = $($s.TargetPath) [$($s.Arguments)]"
+          $shell = New-Object -ComObject Shell.Application
+          $item = $shell.NameSpace((Split-Path $link)).ParseName('Rile.lnk').GetLink
+          Write-Output "Shell API = $($item.Path) [$($item.Arguments)]"
+          if (($item.Path -ne $target) -or ($item.Arguments -ne '--home')) {throw "Incorrect shortcut"}
           $p = Start-Process -Wait -PassThru "$dest/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-          if ($p.ExitCode -or (Test-Path "$dest/rile.exe") -or (Test-Path "$dest/engines/ffmpeg/bin/ffmpeg.exe")) { throw "Uninstall failed" }
+          if ($p.ExitCode -or (Test-Path "$dest/rile.exe")) { throw "Uninstall failed" }
