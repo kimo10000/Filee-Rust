@@ -4,6 +4,9 @@ permissions:
   contents: read
 jobs:
   build:
+    if: >-
+      !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.1 for Windows from run '))
     env:
       # The installed GUI must not depend on a separate Visual C++ redistributable.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -91,8 +94,53 @@ jobs:
           if-no-files-found: error
           path: dist/Rile-0.4.1-Windows-x64-Setup.exe*
 
-  verify-setup:
+  # A correction to the installer tests can recheck the previous main build
+  # without changing the executable, pack hashes or the copy tested offline.
+  release-inputs:
     needs: package-setup
+    if: >-
+      !cancelled() && github.event.repository.id == 1514474391 &&
+      github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
+      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.1 for Windows from run '))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify that the build used the same application and packaging inputs
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT: ${{ needs.package-setup.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          id="$GITHUB_RUN_ID"
+          if [[ "$BUILT" != success ]]; then
+            title=$(git log -1 --format=%s)
+            id=${title##* }
+            [[ "$id" =~ ^[0-9]+$ ]]
+            api="repos/$GITHUB_REPOSITORY/actions/runs/$id"
+            sha=$(gh api "$api" --jq 'select(.event == "push" and .head_branch == "main" and .path == ".github/workflows/ci.yml") | .head_sha')
+            [[ "$sha" == "$(git rev-parse HEAD^)" ]]
+            git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/ci.yml' ':!packaging/verify_setup.py'
+            [[ "$(gh api "$api/jobs" --jq '.jobs[] | select(.name == "package-setup") | .conclusion')" == success ]]
+          fi
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+
+  verify-setup:
+    needs: release-inputs
+    if: ${{ !cancelled() && needs.release-inputs.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -105,19 +153,26 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-Setup
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-tray-test
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
       - name: Install the exact EXE, add packs one at a time, convert and uninstall
         run: python packaging/verify_setup.py
 
   publish-setup:
-    needs: verify-setup
+    needs: [release-inputs, verify-setup]
+    if: ${{ !cancelled() && needs.release-inputs.result == 'success' && needs.verify-setup.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,20 +183,30 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-Setup
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-source
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-index
           path: catalog
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-windows-latest
           path: portable
       - name: Verify Windows binaries, pack hashes and download links before publishing
@@ -170,7 +235,11 @@ jobs:
             --notes-file notes.md
 
   verify-downloads:
-    needs: publish-setup
+    needs: [release-inputs, publish-setup]
+    if: ${{ !cancelled() && needs.publish-setup.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -179,9 +248,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-Setup
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-tray-test
       - name: Fetch the public installer and verify all seven in-app downloads
         run: |

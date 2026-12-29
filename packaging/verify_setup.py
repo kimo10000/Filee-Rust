@@ -137,12 +137,17 @@ def check_install(work, live):
     require(uninstaller.is_file() and uninstaller.parent.resolve() == dest.resolve(),
             "Incorrect uninstall command")
     require(shortcut.is_file() and (dest / "rile.ico").is_file(), "Missing shortcut or icon")
-    subprocess.run(["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
-                    "$shell = New-Object -ComObject Shell.Application;"
-                    "$s = $shell.NameSpace((Split-Path $env:RILE_LINK)).ParseName('Rile.lnk').GetLink;"
-                    "Write-Output \"Shortcut: $($s.Path) [$($s.Arguments)]\";"
-                    "if ($s.Path -ne $env:RILE_TARGET -or $s.Arguments -ne '--home') {exit 1}"],
-                   env=dict(os.environ, RILE_LINK=str(shortcut), RILE_TARGET=str(app)), check=True)
+    # Shell links expand 8.3 aliases such as RUNNER~1. Compare the actual
+    # Windows file identity, including when the two Unicode paths differ.
+    link = json.loads(subprocess.check_output([
+        "pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "$shell = New-Object -ComObject Shell.Application;"
+        "$s = $shell.NameSpace((Split-Path $env:RILE_LINK)).ParseName('Rile.lnk').GetLink;"
+        "@{target=$s.Path; arguments=$s.Arguments} | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii"
+    ], env=dict(os.environ, RILE_LINK=str(shortcut)), timeout=45))
+    print(f"Shortcut: {link} for {app}", flush=True)
+    require(Path(link["target"]).samefile(app) and link["arguments"] == "--home",
+            "Incorrect shortcut target or arguments")
     sizes(dest)
     version = subprocess.check_output([dest / "rile.exe", "--version"], timeout=30)
     require(VERSION.encode() in version, f"Wrong CLI version {version!r}")
