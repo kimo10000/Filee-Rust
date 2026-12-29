@@ -1,4 +1,4 @@
-use filee_rs::{
+use rile::{
     Settings,
     catalog::Engines,
     watch::{self, Watch},
@@ -14,7 +14,7 @@ use std::{
 use tempfile::tempdir;
 
 fn call(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_filee"))
+    Command::new(env!("CARGO_BIN_EXE_rile"))
         .current_dir(dir)
         .args(args)
         .output()

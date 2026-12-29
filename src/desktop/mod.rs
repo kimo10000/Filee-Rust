@@ -103,22 +103,37 @@ fn configure(ctx: &Context) {
     ctx.set_fonts(fonts);
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
 }
+fn logo_pixels() -> &'static resvg::tiny_skia::Pixmap {
+    use resvg::{tiny_skia, usvg};
+    static LOGO: std::sync::OnceLock<tiny_skia::Pixmap> = std::sync::OnceLock::new();
+    LOGO.get_or_init(|| {
+        let tree = usvg::Tree::from_data(
+            include_bytes!("../../assets/rile.svg"),
+            &usvg::Options::default(),
+        )
+        .expect("embedded Rile icon");
+        let mut pixels = tiny_skia::Pixmap::new(64, 64).unwrap();
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::identity(),
+            &mut pixels.as_mut(),
+        );
+        pixels
+    })
+}
 fn icon() -> IconData {
-    let w = 64;
-    let mut data = vec![0; w * w * 4];
-    for i in 0..3 {
-        for y in 0..12 {
-            for x in 0..[47, 35, 19][i] {
-                let idx = ((y + 8 + 18 * i) * w + x + 11 - y / 2) * 4;
-                data[idx..idx + 4]
-                    .copy_from_slice(&[MINT, rgb(0x52bdaf), rgb(0x7e9cff)][i].to_array())
-            }
-        }
-    }
+    let pixels = logo_pixels();
     IconData {
-        rgba: data,
-        width: w as u32,
-        height: w as u32,
+        rgba: pixels
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect(),
+        width: pixels.width(),
+        height: pixels.height(),
     }
 }
 pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
@@ -156,7 +171,7 @@ fn run(inputs: Vec<PathBuf>, e: Engines, _tray_only: bool) -> anyhow::Result<()>
     }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Filee  •  Offline converter")
+            .with_title("Rile  •  Offline converter")
             .with_inner_size([1090., 724.])
             .with_min_inner_size([895., 640.])
             .with_icon(icon())
@@ -165,7 +180,7 @@ fn run(inputs: Vec<PathBuf>, e: Engines, _tray_only: bool) -> anyhow::Result<()>
         ..Default::default()
     };
     eframe::run_native(
-        "Filee Rust",
+        "Rile",
         options,
         Box::new(move |cc| {
             configure(&cc.egui_ctx);
@@ -174,7 +189,7 @@ fn run(inputs: Vec<PathBuf>, e: Engines, _tray_only: bool) -> anyhow::Result<()>
         }),
     )
     .map_err(|err| {
-        anyhow::anyhow!("Cannot open desktop window: {err}. Run filee help for command-line usage.")
+        anyhow::anyhow!("Cannot open desktop window: {err}. Run rile help for command-line usage.")
     })
 }
 fn reveal(path: &Path) {
@@ -408,12 +423,12 @@ impl Desktop {
             p,
             pos2(r.left() + 78., y),
             Align2::LEFT_CENTER,
-            "Filee",
+            "Rile",
             26.,
             t.fg,
             true,
         );
-        let badge = box_at(r.left() + 156., y - 10., 51., 21.);
+        let badge = box_at(r.left() + 144., y - 10., 51., 21.);
         p.rect_filled(badge, 5., blend(t.bg, t.accent, 0.10));
         label(
             p,

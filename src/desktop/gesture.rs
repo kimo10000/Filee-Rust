@@ -48,7 +48,7 @@ use windows_sys::{
     w,
 };
 
-const CLASS: *const u16 = w!("FileeRust.QuickDrop");
+const CLASS: *const u16 = w!("Rile.QuickDrop");
 const TRAY: u32 = WM_APP + 17;
 const REOPEN: u32 = WM_APP + 18;
 const ACTION: u32 = WM_APP + 19;
@@ -60,7 +60,7 @@ const RELEASE: u32 = WM_APP + 24;
 static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 fn window_title() -> Vec<u16> {
-    concat!("Filee Rust ", env!("CARGO_PKG_VERSION"), "\0")
+    concat!("Rile ", env!("CARGO_PKG_VERSION"), "\0")
         .encode_utf16()
         .collect()
 }
@@ -81,18 +81,23 @@ pub(super) fn reopen(show: bool) -> anyhow::Result<bool> {
     unsafe {
         let hwnd = FindWindowW(CLASS, null());
         if hwnd.is_null() {
+            // A pre-rename tray process would compete for the same Ctrl drags.
+            anyhow::ensure!(
+                FindWindowW(w!("FileeRust.QuickDrop"), null()).is_null(),
+                "An older version is running. Quit it from its tray menu before starting Rile."
+            );
             return Ok(false);
         }
         let same_version = FindWindowW(CLASS, window_title().as_ptr());
         if same_version.is_null() {
             anyhow::bail!(
-                "Another version is still running. Choose Quit Filee from its tray menu or General, then start version {} again.",
+                "Another version is still running. Choose Quit Rile from its tray menu or General, then start version {} again.",
                 env!("CARGO_PKG_VERSION")
             );
         }
         anyhow::ensure!(
             !show || PostMessageW(same_version, REOPEN, 0, 0) != 0,
-            "Cannot reopen the running copy. Quit it and start Filee normally, without administrator privileges."
+            "Cannot reopen the running copy. Quit it and start Rile normally, without administrator privileges."
         );
         Ok(true)
     }
@@ -306,7 +311,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
-    let mut pixels = super::icon().rgba;
+    let mut pixels = super::logo_pixels().data().to_vec();
     for p in pixels.as_chunks_mut::<4>().0 {
         p.swap(0, 2)
     }
@@ -339,7 +344,7 @@ fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
     for (slot, v) in data
         .szTip
         .iter_mut()
-        .zip("Filee Rust  ·  Ctrl + drag to convert".encode_utf16())
+        .zip("Rile  ·  Ctrl + drag to convert".encode_utf16())
     {
         *slot = v;
     }
@@ -380,7 +385,7 @@ fn menu(hwnd: HWND, enabled: bool, available: bool) -> i32 {
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, 1, w!("Open Home"));
-        AppendMenuW(menu, MF_STRING, 3, w!("Quit Filee"));
+        AppendMenuW(menu, MF_STRING, 3, w!("Quit Rile"));
         let mut p = POINT::default();
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);
@@ -480,7 +485,7 @@ impl Tray {
         let _ = send.send((prefs, engines));
         let failed = events.clone();
         if let Err(error) = thread::Builder::new()
-            .name("filee-tray".into())
+            .name("rile-tray".into())
             .spawn(move || {
                 let notify = |event| {
                     let show = matches!(&event, Notice::Open(false) | Notice::AgentStopped(_));
@@ -1110,7 +1115,7 @@ impl Desktop {
             t.fg,
         )
         .on_hover_text(if icon {
-            "Keep Filee running in the Windows notification area"
+            "Keep Rile running in the Windows notification area"
         } else {
             "See Windows status in General"
         })
@@ -1129,7 +1134,7 @@ impl Desktop {
             ui.small(if health.icon {
                 "Tray icon registered. Check the hidden icons arrow beside the Windows clock."
             } else {
-                "Waiting for the Windows tray. Filee retries every two seconds. Closing now exits."
+                "Waiting for the Windows tray. Rile retries every two seconds. Closing now exits."
             });
             if let Some(error) = &health.drop_error {
                 ui.small(format!(
@@ -1155,13 +1160,13 @@ impl Desktop {
                 }
                 // SAFETY: IsUserAnAdmin checks membership of the effective token.
                 if unsafe { IsUserAnAdmin() } != 0 {
-                    ui.colored_label(RED, "Filee is running as administrator. Quit it and open normally so Explorer can drop files.");
+                    ui.colored_label(RED, "Rile is running as administrator. Quit it and open normally so Explorer can drop files.");
                 }
             }
         } else if self.tray.is_some() {
             ui.small("Connecting to Windows…");
         } else {
-            ui.small("Windows tray and Ctrl + drag are unavailable. Restart Filee.");
+            ui.small("Windows tray and Ctrl + drag are unavailable. Restart Rile.");
         }
     }
 }

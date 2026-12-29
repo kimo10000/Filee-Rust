@@ -111,23 +111,12 @@ impl Desktop {
         p.rect_filled(r, 0, t.panel);
         line(p, r.right_top(), r.right_bottom(), t.line);
         let c = r.min + vec2(40., 49.);
-        for i in 0..8 {
-            let angle = i as f32 * std::f32::consts::FRAC_PI_4;
-            let ink = if i == 7 {
-                rgb(0x2eb888)
-            } else {
-                blend(rgb(0x5647bc), rgb(0xb2aafa), i as f32 / 8.)
-            };
-            p.line_segment(
-                [c + Vec2::angled(angle) * 9., c + Vec2::angled(angle) * 15.],
-                Stroke::new(6_f32, ink),
-            );
-        }
+        logo(p, c - vec2(19., 19.), 38. / 32.);
         label(
             p,
             c + vec2(33., -9.),
             Align2::LEFT_CENTER,
-            "Filee",
+            "Rile",
             21.,
             t.fg,
             true,
@@ -805,11 +794,11 @@ impl Desktop {
                 }
                 #[cfg(windows)]
                 if self.tray_launch {
-                    ui.small("Closing Home returns to the tray. Choose Quit Filee to exit.");
+                    ui.small("Closing Home returns to the tray. Choose Quit Rile to exit.");
                 } else if ui
                     .checkbox(
                         &mut self.prefs.tray,
-                        "Keep Filee in the system tray after closing Home",
+                        "Keep Rile in the system tray after closing Home",
                     )
                     .changed()
                 {
@@ -839,7 +828,7 @@ impl Desktop {
                     self.modal = Some(Dialog::Options);
                 }
                 #[cfg(windows)]
-                if ui.button("Quit Filee").clicked() {
+                if ui.button("Quit Rile").clicked() {
                     self.quit = true;
                     ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                 }
@@ -1087,7 +1076,7 @@ impl Desktop {
         }
     }
     fn watch_view(&mut self, ui: &mut Ui, t: Palette) {
-        ui.label("Convert new or changed files after two seconds without changes. Results go into a converted subfolder. Saved watches start when Filee opens.");
+        ui.label("Convert new or changed files after two seconds without changes. Results go into a converted subfolder. Saved watches start when Rile opens.");
         ui.horizontal(|ui| {
             ui.label("Convert to");
             ComboBox::from_id_salt("watch-target")

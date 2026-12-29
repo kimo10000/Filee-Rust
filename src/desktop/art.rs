@@ -340,26 +340,20 @@ pub fn glyph(p: &Painter, o: Pos2, size: f32, name: &str, c: Color32) {
     }
 }
 pub fn logo(p: &Painter, at: Pos2, s: f32) {
-    for (x, y, w, col) in [
-        (0., 0., 31., MINT),
-        (0., 11., 23., rgb(0x52bdaf)),
-        (0., 22., 12., rgb(0x7e9cff)),
-    ] {
-        let origin = at + vec2(x, y) * s;
-        let slope = vec2(-4., 8.) * s;
-        let v = vec2(w, 0.) * s;
-        let offset = vec2(4., 0.) * s;
-        p.add(Shape::convex_polygon(
-            vec![
-                origin + offset,
-                origin + v + offset,
-                origin + v + slope + offset,
-                origin + slope + offset,
-            ],
-            col,
-            Stroke::NONE,
-        ));
-    }
+    let id = Id::new("rile-logo");
+    let cached = p.ctx().data(|d| d.get_temp::<TextureHandle>(id));
+    let texture = cached.unwrap_or_else(|| {
+        let image = ColorImage::from_rgba_premultiplied([64, 64], super::logo_pixels().data());
+        let texture = p.ctx().load_texture("Rile", image, TextureOptions::LINEAR);
+        p.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    p.image(
+        texture.id(),
+        Rect::from_min_size(at, Vec2::splat(32. * s)),
+        Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+        Color32::WHITE,
+    );
 }
 pub fn file_stack(p: &Painter, o: Pos2, s: f32, t: Palette) {
     let at = |x, y| o + vec2(x, y) * s;

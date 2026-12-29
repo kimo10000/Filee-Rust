@@ -1,4 +1,4 @@
-name: Filee Rust
+name: Rile
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -23,25 +23,26 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path portable/assets -Force
           if ($IsWindows) {
-            Copy-Item target/release/filee.exe, target/release/filee-desktop.exe portable/
+            Copy-Item target/release/rile.exe, target/release/rile-desktop.exe portable/
           } else {
-            Copy-Item target/release/filee portable/
+            Copy-Item target/release/rile portable/
           }
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
           Copy-Item assets/DejaVu-LICENSE.txt, assets/*.png portable/assets/
+          Copy-Item assets/demo portable/assets/ -Recurse
       - name: Collect portable executables
         uses: actions/upload-artifact@v4
         with:
-          name: Filee-Rust-${{ matrix.os }}
+          name: Rile-${{ matrix.os }}
           if-no-files-found: error
           path: portable/
 
   publish-windows-tray:
     needs: build
     if: >-
-      github.repository == 'kimo10000/Filee-Rust' &&
+      github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Filee Rust v0.2.4 for the Windows tray')
+      startsWith(github.event.head_commit.message, 'Release Rile v0.2.5 for the Windows tray')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,18 +53,18 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Filee-Rust-windows-latest
+          name: Rile-windows-latest
           path: portable
       - name: Package the tested Windows desktop binary
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fx 'version = "0.2.4"' Cargo.toml
-          name=Filee-Rust-0.2.4-Windows-x64-Tray
+          grep -Fx 'version = "0.2.5"' Cargo.toml
+          name=Rile-0.2.5-Windows-x64-Tray
           mkdir "$name"
-          cp portable/filee-desktop.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
+          cp portable/rile-desktop.exe packaging/START-HERE.txt LICENSE THIRD-PARTY-NOTICES.txt "$name/"
           cp assets/DejaVu-LICENSE.txt "$name/"
-          file "$name/filee-desktop.exe" | grep -E 'PE32.*GUI.*x86-64'
+          file "$name/rile-desktop.exe" | grep -E 'PE32.*GUI.*x86-64'
           zip -q -9 -r "$name.zip" "$name"
           unzip -t "$name.zip"
           sha256sum "$name.zip" > "$name.zip.sha256"
@@ -72,7 +73,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.4 Filee-Rust-0.2.4-Windows-x64-Tray.zip{,.sha256} \
+          gh release create v0.2.5 Rile-0.2.5-Windows-x64-Tray.zip{,.sha256} \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Filee Rust v0.2.4 for the Windows tray" \
+            --title "Rile v0.2.5 for the Windows tray" \
             --notes-file packaging/START-HERE.txt

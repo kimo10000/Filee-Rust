@@ -1,4 +1,4 @@
-use filee_rs::{
+use rile::{
     Conflict, Settings,
     batch::{self, Outcome},
     catalog::{self, Engines, detect},
@@ -139,7 +139,7 @@ fn batch_siblings_and_failures_are_isolated() {
         p.unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".filee-")
+            .starts_with(".rile-")
     }))
 }
 #[test]
@@ -357,7 +357,7 @@ fn native_book_rtf_and_document_images() {
 }
 #[test]
 fn profiles_are_reusable_and_do_not_restore_destructive_options() {
-    use filee_rs::profile::Profile;
+    use rile::profile::Profile;
     let tmp = tempdir().unwrap();
     let path = tmp.path().join("profile.json");
     let mut profile = Profile::default();

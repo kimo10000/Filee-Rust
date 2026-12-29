@@ -1,4 +1,4 @@
-//! Local conversion API shared by Filee's command line and desktop views.
+//! Local conversion API shared by Rile's command line and desktop views.
 mod archive;
 pub mod batch;
 pub mod catalog;

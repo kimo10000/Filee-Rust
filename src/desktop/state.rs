@@ -47,7 +47,7 @@ impl Background {
 impl Desktop {
     pub(super) fn restore(&mut self) {
         if let Some(path) = profile::path() {
-            match Profile::load(&path) {
+            match Profile::load_current(&path) {
                 Ok(mut prefs) => {
                     self.save_path = Some(path);
                     self.dark = prefs.dark;
@@ -93,10 +93,10 @@ impl Desktop {
                 let remaining = Duration::from_secs(20).saturating_sub(start.elapsed());
                 anyhow::ensure!(
                     !remaining.is_zero(),
-                    "Windows could not register the tray icon. Restart Filee after Explorer is ready."
+                    "Windows could not register the tray icon. Restart Rile after Explorer is ready."
                 );
                 self.background.rx.recv_timeout(remaining).map_err(|_| anyhow::anyhow!(
-                    "Windows could not register the tray icon. Restart Filee after Explorer is ready."
+                    "Windows could not register the tray icon. Restart Rile after Explorer is ready."
                 ))?
             } else {
                 self.background.rx.recv()?

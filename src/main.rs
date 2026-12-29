@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
-use filee_rs::{
+use rile::{
     Conflict, PRESETS, Settings,
     batch::{self, Outcome},
     catalog::{self, Engines},
@@ -10,13 +10,13 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, process::ExitCode, sync::atomic::Ordering, time::Duration};
 
 #[cfg(feature = "desktop")]
-use filee_rs::desktop;
+use rile::desktop;
 
 #[derive(Parser)]
 #[command(
-    name = "filee",
+    name = "rile",
     version,
-    about = "Convert local files offline. Run without arguments to start Filee (tray on Windows)."
+    about = "Convert local files offline. Run without arguments to start Rile (tray on Windows)."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -176,7 +176,7 @@ impl Options {
     fn settings(&self, merge: bool) -> Result<Settings> {
         let mut cfg = Settings::default();
         if let Some(p) = &self.preset {
-            cfg = filee_rs::profile::current()
+            cfg = rile::profile::current()
                 .preset(p)
                 .with_context(|| format!("Unknown preset '{p}'"))?
         }
@@ -306,10 +306,10 @@ fn execute(cli: Cli) -> Result<u8> {
             #[cfg(not(feature = "desktop"))]
             {
                 let _ = inputs;
-                anyhow::bail!("This build includes the CLI only. Run filee help")
+                anyhow::bail!("This build includes the CLI only. Run rile help")
             }
         }
-        Action::Version => println!("Filee Rust {}", env!("CARGO_PKG_VERSION")),
+        Action::Version => println!("Rile {}", env!("CARGO_PKG_VERSION")),
         Action::Formats { format } => list_formats(format, &engines, machine)?,
         Action::Engines => {
             let list = catalog::ENGINES
@@ -334,7 +334,7 @@ fn execute(cli: Cli) -> Result<u8> {
             }
         }
         Action::Presets => {
-            let profile = filee_rs::profile::current();
+            let profile = rile::profile::current();
             if machine {
                 let mut presets = PRESETS.iter().map(|p| json!(p)).collect::<Vec<_>>();
                 for (name, setting) in &profile.presets {
@@ -463,7 +463,7 @@ fn main() -> ExitCode {
                 };
                 println!("{}", json!({"error":message,"errorKey":key}))
             } else {
-                eprintln!("filee: {err:#}")
+                eprintln!("rile: {err:#}")
             }
             ExitCode::from(2)
         }

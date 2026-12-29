@@ -119,7 +119,7 @@ fn hosted_windows_ctrl_drag_to_jpeg() -> anyhow::Result<()> {
         let host = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             w!("STATIC"),
-            w!("Filee drag test"),
+            w!("Rile drag test"),
             WS_POPUP | WS_VISIBLE,
             120,
             90,

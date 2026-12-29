@@ -1,18 +1,19 @@
-Filee Rust 0.2.4 for the Windows system tray
+Rile 0.2.5 for the Windows system tray
 Windows 10 and 11, x64
 
-The wheel fades in and reuses graphics as you move between formats.
-Release in the center, in a gap or over the blank rim to cancel.
-Filee stays in the tray without opening Home or adding files to a batch.
+Rile keeps your preferences, presets, watch folders and recent conversions.
+It copies your previous settings on first launch and leaves the original
+settings file in place.
 
-1. Quit the previous version from its tray menu or General > Quit Filee.
-2. Extract the ZIP, then open filee-desktop.exe normally.
-3. Look beside the clock or under the hidden icons arrow. Filee starts
+1. Quit the previous version from its tray menu.
+2. Extract the ZIP, then open rile-desktop.exe normally.
+3. Look beside the clock or under the hidden icons arrow. Rile starts
    in the system tray with no Home window, taskbar button or console.
 
 Hold Ctrl and drag a file in Explorer or on the desktop. Release on a
 format to convert it. With the default settings, the output appears
-beside the original. Press Esc to dismiss the wheel.
+beside the original. Release in the center or press Esc to cancel and
+stay in the tray without opening Home.
 
 Left-click the tray icon to open the drop wheel for 20 seconds without
 Ctrl. Right-click to enable or pause Ctrl + drag, open Home for settings
@@ -21,5 +22,3 @@ Closing Home returns to the tray.
 
 This portable build is unsigned. Run it with ordinary user permissions.
 It does not install anything or add a Windows startup entry.
-
-https://github.com/kimo10000/Filee-Rust

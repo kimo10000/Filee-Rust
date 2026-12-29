@@ -202,7 +202,7 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
         return Ok(result);
     }
     let scratch = tempfile::Builder::new()
-        .prefix(".filee-")
+        .prefix(".rile-")
         .tempdir_in(&folder)?;
     let mut products = crate::convert(inputs, scratch.path(), s, e)?;
     if s.zip && !products.is_empty() {

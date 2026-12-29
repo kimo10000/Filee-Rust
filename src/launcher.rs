@@ -3,7 +3,7 @@
 #[cfg(not(windows))]
 fn main() -> std::io::Result<()> {
     let mut path = std::env::current_exe()?;
-    path.set_file_name(format!("filee{}", std::env::consts::EXE_SUFFIX));
+    path.set_file_name(format!("rile{}", std::env::consts::EXE_SUFFIX));
     let mut command = std::process::Command::new(path);
     command
         .arg("gui")
@@ -15,7 +15,7 @@ fn main() -> std::io::Result<()> {
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
-    use filee_rs::{catalog::Engines, desktop};
+    use rile::{catalog::Engines, desktop};
     use std::{path::PathBuf, process::ExitCode};
 
     let files = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -23,7 +23,7 @@ fn main() -> std::process::ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             use windows_sys::{Win32::UI::WindowsAndMessaging::*, w};
-            let message: Vec<_> = format!("Filee could not start.\n\n{error:#}\0")
+            let message: Vec<_> = format!("Rile could not start.\n\n{error:#}\0")
                 .encode_utf16()
                 .collect();
             // SAFETY: The message and title are terminated and live for the modal call.
@@ -31,7 +31,7 @@ fn main() -> std::process::ExitCode {
                 MessageBoxW(
                     std::ptr::null_mut(),
                     message.as_ptr(),
-                    w!("Filee Rust"),
+                    w!("Rile"),
                     MB_OK | MB_ICONERROR,
                 );
             }

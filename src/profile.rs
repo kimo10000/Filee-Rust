@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     env, fs,
-    io::Write,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
@@ -60,7 +60,7 @@ pub fn path() -> Option<PathBuf> {
             .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
     };
     root.filter(|p| p.is_absolute())
-        .map(|p| p.join("Filee-Rust/settings.json"))
+        .map(|p| p.join("Rile/settings.json"))
 }
 pub fn reusable(s: &Settings) -> Settings {
     Settings {
@@ -98,7 +98,30 @@ impl Profile {
         data.history.truncate(if data.remember { 60 } else { 0 });
         Ok(data)
     }
-    pub fn save(&self, file: &Path) -> Result<()> {
+    // Only the application profile has a predecessor. Loading arbitrary
+    // settings files must never import another directory's preferences.
+    pub(crate) fn load_current(file: &Path) -> Result<Self> {
+        if file.try_exists()? {
+            return Self::load(file);
+        }
+        let root = file
+            .parent()
+            .and_then(Path::parent)
+            .context("Missing configuration root")?;
+        let previous = root.join("Filee-Rust/settings.json");
+        if !previous.try_exists()? {
+            return Ok(Self::default());
+        }
+        let data = Self::load(&previous)?;
+        // The CLI and tray may start together. Never replace an existing
+        // Rile profile or modify the old installation's settings.
+        match data.write_temp(file)?.persist_noclobber(file) {
+            Ok(_) => Ok(data),
+            Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Self::load(file),
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn write_temp(&self, file: &Path) -> Result<tempfile::NamedTempFile> {
         let root = file.parent().context("Missing configuration directory")?;
         fs::create_dir_all(root)?;
         let mut tmp = tempfile::NamedTempFile::new_in(root)?;
@@ -110,7 +133,10 @@ impl Profile {
         data.defaults = reusable(&data.defaults);
         serde_json::to_writer_pretty(&mut tmp, &data)?;
         tmp.flush()?;
-        tmp.persist(file)?;
+        Ok(tmp)
+    }
+    pub fn save(&self, file: &Path) -> Result<()> {
+        self.write_temp(file)?.persist(file)?;
         Ok(())
     }
     pub fn add(&mut self, id: &str, settings: &Settings) -> Result<()> {
@@ -152,6 +178,55 @@ impl Profile {
 }
 pub fn current() -> Profile {
     path()
-        .and_then(|p| Profile::load(&p).ok())
+        .and_then(|p| Profile::load_current(&p).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_previous_profile_only_once() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let old = root.path().join("Filee-Rust/settings.json");
+        let new = root.path().join("Rile/settings.json");
+        let mut prefs = Profile {
+            dark: true,
+            gesture: false,
+            watches: vec![WatchRule {
+                folder: root.path().join("Inbox"),
+                target: "webp".into(),
+                recursive: true,
+            }],
+            ..Profile::default()
+        };
+        prefs.add("My preset", &Settings::default())?;
+        prefs.save(&old)?;
+        let original = fs::read(&old)?;
+        let imported = Profile::load_current(&new)?;
+        assert!(imported.dark && !imported.gesture);
+        let saved = Profile::load(&new)?;
+        assert_eq!(saved.watches, prefs.watches);
+        assert!(saved.preset("My preset").is_some());
+        Profile::default().save(&new)?;
+        assert!(Profile::load_current(&new)?.gesture);
+        assert_eq!(fs::read(&old)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_or_invalid_previous_profile_does_not_create_a_new_file() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let old = root.path().join("Filee-Rust/settings.json");
+        let new = root.path().join("Rile/settings.json");
+        assert!(Profile::load_current(&new)?.gesture);
+        assert!(!new.exists());
+        fs::create_dir_all(old.parent().unwrap())?;
+        fs::write(&old, "broken")?;
+        assert!(Profile::load_current(&new).is_err());
+        assert!(!new.exists());
+        assert_eq!(fs::read_to_string(old)?, "broken");
+        Ok(())
+    }
 }

@@ -83,7 +83,7 @@ impl Observer {
         let (tx, rx) = mpsc::sync_channel(1);
         let window = hwnd as isize;
         thread::Builder::new()
-            .name("filee-press".into())
+            .name("rile-press".into())
             .spawn(move || {
                 // SAFETY: The hook and its message queue belong to this thread.
                 // Initialize the queue before publishing its id to the owner.

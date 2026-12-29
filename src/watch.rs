@@ -99,7 +99,7 @@ pub fn run(
             .filter_entry(|f| {
                 f.path() != output
                     && f.path() != originals
-                    && !f.file_name().to_string_lossy().starts_with(".filee-")
+                    && !f.file_name().to_string_lossy().starts_with(".rile-")
             })
         {
             let item = entry?;

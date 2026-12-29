@@ -171,7 +171,7 @@ impl Desktop {
         };
         let pos = center - vec2(190., 190.);
         let view = ViewportBuilder::default()
-            .with_title("Filee Quick Convert")
+            .with_title("Rile Quick Convert")
             .with_decorations(false)
             .with_inner_size([380., 380.])
             .with_position(pos)
@@ -184,7 +184,7 @@ impl Desktop {
         let mut files = vec![];
         let mut choice = None;
         let t = Palette::new(self.dark);
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("filee-drop"), view, |sub, _| {
+        ctx.show_viewport_immediate(ViewportId::from_hash_of("rile-drop"), view, |sub, _| {
             let (incoming, drops, delta) = sub.input(|i| {
                 (
                     i.raw

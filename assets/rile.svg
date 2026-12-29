@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Rile</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1="0" x2="0.45" y2="1">
+      <stop stop-color="#56e6bb"/>
+      <stop offset="1" stop-color="#16b4a6"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(10 0) skewX(-10)">
+    <path fill="#748afa" d="M21 34h16l17 25H37z"/>
+    <path fill="url(#mint)" fill-rule="evenodd" d="M4 5h28c13 0 21 7 21 18S45 42 32 42H18v17H4zm14 12v13h14c5 0 7-3 7-7s-3-6-7-6z"/>
+  </g>
+</svg>

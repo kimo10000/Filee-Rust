@@ -27,7 +27,7 @@ impl Drop for Process {
 }
 impl Process {
     fn launch(root: &Path) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_filee-desktop"))
+        let child = Command::new(env!("CARGO_BIN_EXE_rile-desktop"))
             .env("APPDATA", root)
             .spawn()
             .unwrap();
@@ -57,11 +57,13 @@ unsafe extern "system" fn hidden(hwnd: HWND, pid: LPARAM) -> i32 {
 #[test]
 fn tray_executable_stays_hidden_on_launch_relaunch_and_quit() {
     let profile = tempfile::tempdir().unwrap();
-    let class = w!("FileeRust.QuickDrop");
+    let class = w!("Rile.QuickDrop");
     // SAFETY: We only send WM_CLOSE after verifying ownership. Leave any
     // already running developer instance alone.
     unsafe {
-        if !FindWindowW(class, null()).is_null() {
+        if !FindWindowW(class, null()).is_null()
+            || !FindWindowW(w!("FileeRust.QuickDrop"), null()).is_null()
+        {
             return;
         }
         let mut first = Process::launch(profile.path());

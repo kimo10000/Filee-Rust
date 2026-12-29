@@ -1,4 +1,4 @@
-//! Filee never extracts directly into an existing directory. Links and
+//! Rile never extracts directly into an existing directory. Links and
 //! special files are rejected, and we count actual bytes while copying.
 use crate::{
     Settings,
@@ -148,7 +148,7 @@ fn scan(inputs: &[PathBuf], work: &Path, strip_top: bool, s: &Settings) -> Resul
             .follow_links(false)
             .into_iter()
             .filter_entry(|f| {
-                f.path() != work && !f.file_name().to_string_lossy().starts_with(".filee-")
+                f.path() != work && !f.file_name().to_string_lossy().starts_with(".rile-")
             })
         {
             s.active()?;

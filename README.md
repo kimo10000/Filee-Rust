@@ -1,17 +1,17 @@
-# Filee-Rust
+# Rile
 
-Filee converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Release in the center of the wheel to cancel without opening Home.
+Rile converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Release in the center of the wheel to cancel without opening Home.
 
-**[Download for Windows x64](https://github.com/kimo10000/Filee-Rust/releases/download/v0.2.4/Filee-Rust-0.2.4-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](https://raw.githubusercontent.com/kimo10000/Filee-Rust/main/assets/demo/filee-demo.mp4)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+**[Download for Windows x64](../../releases/download/v0.2.5/Rile-0.2.5-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](assets/demo/rile-demo.mp4?raw=1)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
 
-<a href="https://raw.githubusercontent.com/kimo10000/Filee-Rust/main/assets/demo/filee-demo.mp4">
+<a href="assets/demo/rile-demo.mp4?raw=1">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo/tray.png">
-    <img src="assets/demo/tray-preview.gif" width="960" alt="Animated demo of Filee converting Lagoon.png to WebP, then canceling another drag in the center of the wheel. Open the full video.">
+    <img src="assets/demo/tray-preview.gif" width="960" alt="Animated demo of Rile converting Lagoon.png to WebP, then canceling another drag in the center of the wheel. Open the full video.">
   </picture>
 </a>
 
-Filee-Rust is an independent Rust port of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without .NET. Version 0.2.4 has no upload service, telemetry or automatic engine downloads.
+Rile is written in Rust and runs without .NET. It has no upload service, telemetry or automatic engine downloads.
 
 ## Screenshots
 
@@ -38,24 +38,24 @@ Filee-Rust is an independent Rust port of [KnifeLemon/Filee](https://github.com/
   </tr>
 </table>
 
-## Start Filee
+## Start Rile
 
-**Windows 10 or 11, x64** — Download the Windows tray ZIP from [Releases](https://github.com/kimo10000/Filee-Rust/releases). Quit any older version using **Quit Filee**. Extract the archive and run **filee-desktop.exe** as a regular user. The portable build is unsigned.
+**Windows 10 or 11, x64** — Download the Windows tray ZIP from [Releases](../../releases). Quit the previous version from its tray menu. Extract the archive and run **rile-desktop.exe** as a regular user. The portable build is unsigned.
 
-- Filee starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Opening the executable again leaves the running instance in the tray.
+- Rile starts in the **system tray**. Look beside the clock or under the hidden icons arrow. Opening the executable again leaves the running instance in the tray.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. Left-click the tray icon to open the drop wheel for 20 seconds without a shortcut.
-- Release in the center, between formats, or over the blank rim to cancel. Filee stays in the tray and leaves the batch list untouched.
-- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Filee**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Filee with file arguments.
-- Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Filee is running without administrator privileges.
-- The tray release contains one executable and does not register for automatic startup. The separate **filee.exe** CLI remains available from the full Windows Actions artifact and from source. Use `filee gui` for an explicit Home request.
+- Release in the center, between formats, or over the blank rim to cancel. Rile stays in the tray and leaves the batch list untouched.
+- Right-click the icon for **Ctrl + drag**, **Open Home**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
+- Settings, watch folders and history work in the background. **General** reports the current Ctrl state and last drag stage. If no files arrive, try an extracted local file and make sure Rile is running without administrator privileges.
+- The tray release contains one executable and does not register for automatic startup. The separate **rile.exe** CLI remains available from the full Windows Actions artifact and from source. Use `rile gui` for an explicit Home request.
 
-**Linux** — Run `./filee` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
+**Linux** — Run `./rile` from the extracted folder. The portable x86-64 build targets glibc 2.39 or newer. Desktop mode needs X11 or Wayland, an OpenGL driver, and a desktop portal for file dialogs. Use the Home drop zone on Wayland.
 
-**macOS** — Run `./filee` from a local build or the macOS Actions artifact. Use Option in place of Ctrl for the global drag gesture. On Linux or macOS, after extracting an Actions ZIP, run `chmod +x filee` if needed.
+**macOS** — Run `./rile` from a local build or the macOS Actions artifact. Use Option in place of Ctrl for the global drag gesture. On Linux or macOS, after extracting an Actions ZIP, run `chmod +x rile` if needed.
 
 ## Drop a file on a format
 
-1. Start Filee. Hold **Ctrl** in Explorer or an X11 file manager, or **Option** in Finder. Start dragging one or more local files. The donut opens near the pointer.
+1. Start Rile. Hold **Ctrl** in Explorer or an X11 file manager, or **Option** in Finder. Start dragging one or more local files. The donut opens near the pointer.
 2. Move onto an output format and release. **Tab** switches pages. Scrolling also changes pages when the system sends wheel events to the overlay. **Esc** cancels the gesture.
 3. The result is saved beside the original by default. On Windows, the popup shows progress and completion. Only a drop on a visible format starts a conversion. To cancel after hovering over a format, move back to **Cancel** in the center and release.
 4. To use the same workflow inside the app, drop files on **Home** or click the drop zone to browse. Click a format to convert. Click the center to open **Batch list**. Press **Esc** to dismiss the picker.
@@ -65,34 +65,35 @@ Filee-Rust is an independent Rust port of [KnifeLemon/Filee](https://github.com/
 - **Batch list** queues files for editing. Use the row arrows to change order. Select PDF with multiple files to merge them. Use **Crop** on a single supported image to draw a crop or choose a centered ratio. **Options** sets image size, rotation, grayscale, PDF range, split size or part count, DPI, output ZIP and file conflicts. Choose **Save to**, then **Convert files** or Ctrl+Enter (Cmd+Enter on macOS).
 - **General** enables list collection for Home drops. Collected lists clear on success. Turn off recent history storage to keep records only in memory. **Clear** removes records without touching outputs.
 - **Donut toolbar** lets you rearrange formats for each input category by dragging or using the arrows. Only compatible targets are shown during a drop.
-- **Presets** saves a named target, quality, dimensions, rotation, grayscale, DPI and destination. Select **Quick** to use it for that format on the donut. Use the same name with `filee convert --preset`. Presets omit batch page ranges, split, merge, ZIP, crop, and replacement of existing files.
-- **Watch folders** automatically converts new or changed files after they settle for two seconds. Each watch writes into its own `converted` subfolder and resumes when Filee starts. It leaves the original files in place.
+- **Presets** saves a named target, quality, dimensions, rotation, grayscale, DPI and destination. Select **Quick** to use it for that format on the donut. Use the same name with `rile convert --preset`. Presets omit batch page ranges, split, merge, ZIP, crop, and replacement of existing files.
+- **Watch folders** automatically converts new or changed files after they settle for two seconds. Each watch writes into its own `converted` subfolder and resumes when Rile starts. It leaves the original files in place.
 - **Recent conversions** displays thumbnails for supported images. Open the result or reveal its folder. **History** includes errors and individual page outputs.
-- Filee saves preferences, watch rules and up to 60 recent jobs locally in `Filee-Rust/settings.json` under the system configuration folder (`%APPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`, or `~/Library/Application Support`).
+- On first launch, Rile imports settings from the previous version if you have no Rile profile. The original settings file stays in place.
+- Rile saves preferences, watch rules and up to 60 recent jobs locally in `Rile/settings.json` under the system configuration folder (`%APPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`, or `~/Library/Application Support`).
 
 ## CLI examples
 
 ```sh
-filee gui photo.jpg
-filee formats png --json
-filee engines
-filee presets
-filee convert "*.png" --to webp --quality 80 -o converted
-filee convert photos --recursive --preset web-small
-filee convert a.jpg b.png notes.txt --to pdf --merge
-filee convert report.pdf --to png --pages "1-4,8" --dpi 160
-filee convert report.pdf --to pdf --pages "odd reverse" --split-every 2
-filee convert report.pdf --to pdf --split-parts 3 --zip
-filee convert scans --to pdf --merge --sort name
-filee convert photo.heic --to avif --quality 85
-filee convert notes.txt --to epub
-filee convert table.csv --to xlsx
-filee convert report.docx --to txt --json
-filee convert movie.mp4 --to mp3
-filee convert folder notes.txt --to zip
-filee convert archive.tar.gz --to extract
-filee watch inbox --to pdf --recursive --settle 5
-filee help convert
+rile gui photo.jpg
+rile formats png --json
+rile engines
+rile presets
+rile convert "*.png" --to webp --quality 80 -o converted
+rile convert photos --recursive --preset web-small
+rile convert a.jpg b.png notes.txt --to pdf --merge
+rile convert report.pdf --to png --pages "1-4,8" --dpi 160
+rile convert report.pdf --to pdf --pages "odd reverse" --split-every 2
+rile convert report.pdf --to pdf --split-parts 3 --zip
+rile convert scans --to pdf --merge --sort name
+rile convert photo.heic --to avif --quality 85
+rile convert notes.txt --to epub
+rile convert table.csv --to xlsx
+rile convert report.docx --to txt --json
+rile convert movie.mp4 --to mp3
+rile convert folder notes.txt --to zip
+rile convert archive.tar.gz --to extract
+rile watch inbox --to pdf --recursive --settle 5
+rile help convert
 ```
 
 By default the output goes next to the source. A collision adds a number starting at `(2)`. Use `--skip` to leave existing results untouched or `--overwrite` to replace existing output files. Batch inputs are protected, including same-format conversions. A temporary directory in the destination holds work in progress. Each completed file is published separately. An interruption can leave already published outputs in place.
@@ -117,7 +118,7 @@ The watcher waits for new or changed files to settle and mirrors subfolders into
 
 ## Optional local engines
 
-Open **Engines** to check installed programs or run `filee formats <extension>` to check a specific route. Filee looks for executables in an `engines` folder beside the binary, on PATH and in selected standard installation directories. Choose **Scan again** after adding one. Codec support, templates, fonts and tool-specific security settings depend on the local installation. These tools are not bundled.
+Open **Engines** to check installed programs or run `rile formats <extension>` to check a specific route. Rile looks for executables in an `engines` folder beside the binary, on PATH and in selected standard installation directories. Choose **Scan again** after adding one. Codec support, templates, fonts and tool-specific security settings depend on the local installation. These tools are not bundled.
 
 | Program | Enables |
 | --- | --- |
@@ -139,7 +140,7 @@ Install the current stable Rust toolchain, Cargo, a C compiler for libwebp and s
 cargo build --release --locked
 cargo run --release --locked -- gui
 cargo run --release --locked -- convert photo.png --to webp
-cargo build --release --locked --no-default-features --bin filee
+cargo build --release --locked --no-default-features --bin rile
 cargo test --release --locked
 cargo fmt --all -- --check
 cargo clippy --release --locked --all-targets -- -D warnings

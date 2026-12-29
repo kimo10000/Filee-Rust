@@ -1431,47 +1431,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "filee-rs"
-version = "0.2.4"
-dependencies = [
- "anyhow",
- "calamine",
- "clap",
- "csv",
- "ctrlc",
- "dunce",
- "eframe",
- "flate2",
- "glob",
- "hayro",
- "heifer",
- "image",
- "krilla",
- "lopdf",
- "pulldown-cmark",
- "quick-xml 0.38.4",
- "raw-window-handle",
- "resvg",
- "rfd",
- "rustybuzz",
- "serde",
- "serde_json",
- "serde_yaml",
- "tar",
- "tempfile",
- "toml",
- "unicode-bidi",
- "url",
- "walkdir",
- "webp",
- "windows",
- "windows-core",
- "windows-sys 0.61.2",
- "x11rb",
- "zip",
-]
-
-[[package]]
 name = "filetime"
 version = "0.2.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3698,6 +3657,47 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "rile"
+version = "0.2.5"
+dependencies = [
+ "anyhow",
+ "calamine",
+ "clap",
+ "csv",
+ "ctrlc",
+ "dunce",
+ "eframe",
+ "flate2",
+ "glob",
+ "hayro",
+ "heifer",
+ "image",
+ "krilla",
+ "lopdf",
+ "pulldown-cmark",
+ "quick-xml 0.38.4",
+ "raw-window-handle",
+ "resvg",
+ "rfd",
+ "rustybuzz",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tar",
+ "tempfile",
+ "toml",
+ "unicode-bidi",
+ "url",
+ "walkdir",
+ "webp",
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "zip",
 ]
 
 [[package]]
