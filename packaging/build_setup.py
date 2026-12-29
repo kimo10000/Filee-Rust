@@ -1,0 +1,105 @@
+"""Build a single offline Inno Setup EXE from a private release staging tree."""
+
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tomllib
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+NAME = f"Rile-{VERSION}-Windows-x64-Setup"
+OLD_ZIP_BYTES = 1_197_946_619
+
+
+def footprint(path):
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def trim(engines):
+    # Only the helper programs named below are called by Rile. Preserve their
+    # DLLs, delegates, fonts, text models, codecs and language data.
+    for subdir, command in (("magick", "magick.exe"),
+                            ("poppler/Library/bin", "pdftotext.exe"),
+                            ("tesseract", "tesseract.exe")):
+        folder = engines / subdir
+        if not (folder / command).is_file():
+            raise RuntimeError(f"Missing {command}")
+        for exe in folder.glob("*.exe"):
+            if exe.name != command:
+                exe.unlink()
+
+    # Rile does not run the calibre editor, grammar checker or web server.
+    # Keep the Qt web renderer, its resources, Python and all output plugins.
+    for relative in ("calibre/app/resources/langtool", "calibre/app/resources/content-server",
+                     "calibre/app/resources/test-data", "calibre/app/resources/editor-help",
+                     "poppler/Library/include", "poppler/Library/lib", "ffmpeg/doc",
+                     "libreoffice/help", "libreoffice/share/gallery"):
+        d = engines / relative
+        if d.is_dir():
+            shutil.rmtree(d)
+
+    office = engines / "libreoffice"
+    # Headless conversion doesn't show a themed toolbar. Keep the default
+    # icon set and the complete document filters, templates and page fonts.
+    for theme in (office / "share/config").glob("images_*.zip"):
+        if not theme.name.startswith("images_colibre"):
+            theme.unlink()
+    # Preserve hyphenation dictionaries for line wrapping in every language.
+    # Spelling suggestions and thesauri are only used during interactive editing.
+    for directory in (office / "share/extensions").glob("dict-*"):
+        for data in directory.rglob("*"):
+            if not data.is_file():
+                continue
+            name = data.name.lower()
+            if (name.endswith(".aff") or
+                    (name.endswith(".dic") and "hyph" not in name) or
+                    (name.startswith("th_") and name.endswith((".dat", ".idx")))):
+                data.unlink()
+    # These are translated menus, dialogs, wizards and editor help, not
+    # the localized spreadsheet formulas, text filters, or document data.
+    ui = {"basctl", "cui", "dba", "dkt", "fps", "pcr", "rpt", "uui", "wiz"}
+    for mo in (office / "program/resource").glob("*/LC_MESSAGES/*.mo"):
+        if mo.stem in ui and mo.parents[1].name not in {"en", "en-US", "ar"}:
+            mo.unlink()
+
+
+def build(folder, dist):
+    engines = folder / "engines"
+    if not (engines / "ENGINES.txt").is_file() or not (folder / "rile-desktop.exe").is_file():
+        raise RuntimeError("Missing staged desktop or conversion tools")
+    # The staging tree is disposable. Never run this against an installation.
+    if folder.parent != dist.parent or folder.name != "payload":
+        raise RuntimeError("Expected a private payload directory beside dist")
+    dist.mkdir(exist_ok=True)
+    before = footprint(folder)
+    trim(engines)
+    for source in (ROOT / "LICENSE", ROOT / "THIRD-PARTY-NOTICES.txt",
+                   ROOT / "assets/DejaVu-LICENSE.txt", HERE / "START-HERE.txt"):
+        shutil.copy2(source, folder)
+    shutil.copy2(HERE / "ENGINES.txt", engines)
+    # Use the same vector mark as the desktop and tray in all shortcut sizes.
+    subprocess.run([engines / "magick/magick.exe", "-background", "none", "-density", "384",
+                    ROOT / "assets/rile.svg", "-define", "icon:auto-resize=256,128,64,48,32,24,16",
+                    folder / "rile.ico"], check=True)
+    if (folder / "rile.ico").read_bytes()[:4] != b"\x00\x00\x01\x00":
+        raise RuntimeError("Invalid Rile icon")
+    after = footprint(folder)
+    print(f"Payload before: {before:,} bytes. After: {after:,} bytes.", flush=True)
+    env = dict(os.environ, RILE_VERSION=VERSION, RILE_PAYLOAD=str(folder), RILE_DIST=str(dist))
+    subprocess.run(["ISCC.exe", "/Q", HERE / "Rile.iss"], check=True, env=env)
+    installer = dist / f"{NAME}.exe"
+    size = installer.stat().st_size
+    print(f"Installer: {size:,} bytes. Smaller by {1 - size / OLD_ZIP_BYTES:.1%}.", flush=True)
+    if size >= OLD_ZIP_BYTES or list(dist.glob("*.bin")):
+        raise RuntimeError("A smaller standalone installer is required")
+    with installer.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    installer.with_suffix(".exe.sha256").write_bytes(f"{digest}  {installer.name}\n".encode())
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

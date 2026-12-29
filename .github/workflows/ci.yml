@@ -1,43 +1,39 @@
-name: Inspect Windows application resources
+name: Single EXE packaging preflight
 on: [push]
 permissions:
   contents: read
   actions: read
 jobs:
-  inventory:
+  installer:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - name: Identify installer compiler
-        run: |
-          ISCC.exe /?
-          exit 0
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: Rile-Windows-ZIP
           github-token: ${{ github.token }}
           run-id: 52507985635
-      - name: Check converter components
-        shell: python
+      - name: Build the smaller installer using v0.4.0 as a baseline
         run: |
-          from collections import Counter
-          from pathlib import Path
-          import zipfile
-          z=zipfile.ZipFile(next(Path.cwd().glob('*.zip')))
-          files=[i for i in z.infolist() if not i.is_dir()]
-          for prefix, depth in [('libreoffice/program/resource',-1),('libreoffice/share/extensions',-2),('libreoffice/share/config',0),('libreoffice/share/registry/res',-2),('calibre/app/resources',0),('calibre',0),('magick',0),('tesseract',0),('poppler/Library/bin',-2),('libreoffice/program',-2)]:
-              sizes=Counter()
-              names=[]
-              for i in files:
-                  a=i.filename.split('/engines/'+prefix+'/')
-                  if len(a)==2:
-                      parts=a[1].split('/')
-                      if depth==-2: col=Path(parts[-1]).suffix
-                      else: col=parts[depth]
-                      sizes[col]+=i.file_size
-                      if depth==-2 and len(parts)==1 and parts[-1].endswith('.exe'):
-                          names.append(parts[-1])
-              print('sizes',prefix,[(k,round(v/1e6,2)) for k,v in sizes.most_common(64)])
-              if names: print('exe',prefix,names)
-          for key in ('program/resource/', 'share/extensions/dict-en/', 'share/registry/res/', 'share/config/', 'share/fonts/'):
-              sample=[i.filename.split(key)[-1] for i in files if '/libreoffice/'+key in i.filename]
-              print("sample", key, sample[:12])
+          $name = "Rile-0.4.0-Windows-x64-Tray"
+          if ((Get-FileHash "$name.zip").Hash -ne '041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8') { throw "Wrong package" }
+          7z x -bso0 "$name.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item $name payload
+          python packaging/build_setup.py payload dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, exercise all seven tools and uninstall
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Rile installed تحويل'
+          $installer = (Get-ChildItem dist/*.exe).FullName
+          $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $p = Start-Process -Wait -PassThru $installer -ArgumentList ($argsList + @('/DIR="' + $dest + '"'))
+          if ($p.ExitCode) { throw "Install failed: $($p.ExitCode)" }
+          if (!(Test-Path "$dest/rile.exe")) { throw 'Application not installed' }
+          python packaging/check_windows.py "$dest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process -Wait -PassThru "$dest/unins000.exe" -ArgumentList $argsList
+          if ($p.ExitCode -or (Test-Path "$dest/rile.exe")) { throw "Uninstall failed" }
