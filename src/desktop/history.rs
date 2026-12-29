@@ -416,22 +416,25 @@ impl Desktop {
             ))
             .font(bold(15.)),
         );
-        ScrollArea::vertical().min_scrolled_height(175.).max_height(175.).show(ui, |ui| {
-            for (path, id) in &self.files.pending {
-                ui.horizontal(|ui| {
-                    ui.label(short(&basename(path), 30))
-                        .on_hover_text(path.display().to_string());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.colored_label(t.sub, format!("{:.2} MB", id.bytes as f64 / 1e6));
-                        if path.is_dir() {
-                            ui.colored_label(t.sub, format!("{} files", id.files));
-                        }
+        ScrollArea::vertical()
+            .min_scrolled_height(175.)
+            .max_height(175.)
+            .show(ui, |ui| {
+                for (path, id) in &self.files.pending {
+                    ui.horizontal(|ui| {
+                        ui.label(short(&basename(path), 30))
+                            .on_hover_text(path.display().to_string());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.colored_label(t.sub, format!("{:.2} MB", id.bytes as f64 / 1e6));
+                            if path.is_dir() {
+                                ui.colored_label(t.sub, format!("{} files", id.files));
+                            }
+                        });
                     });
-                });
-                ui.colored_label(t.sub, short(&path.display().to_string(), 57))
-                    .on_hover_text(path.display().to_string());
-            }
-        });
+                    ui.colored_label(t.sub, short(&path.display().to_string(), 57))
+                        .on_hover_text(path.display().to_string());
+                }
+            });
         ui.label("Originals stay in place. Rile skips changed or replaced outputs.");
         ui.separator();
         if self.files.busy() {

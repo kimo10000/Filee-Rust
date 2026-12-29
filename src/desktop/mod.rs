@@ -454,6 +454,13 @@ impl Desktop {
                     format!("{failed} failed   ·   {count} saved   ·   See history")
                 } else if skipped > 0 {
                     format!("{count} saved   ·   {skipped} skipped")
+                } else if let [job] = self.results.as_slice()
+                    && let [output] = job.outputs.as_slice()
+                    && output.is_dir()
+                    && let Some(Some(id)) = job.receipts.first()
+                {
+                    let noun = if id.files == 1 { "file" } else { "files" };
+                    format!("{} {noun} saved in one folder", id.files)
                 } else {
                     format!(
                         "{count} {} saved",

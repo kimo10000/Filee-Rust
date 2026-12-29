@@ -332,7 +332,7 @@ impl Desktop {
                         format!("{} files   ·   {:.2} MB", id.files, id.bytes as f64 / 1e6)
                     } else {
                         format!(
-                            "{}   →   {}     ·     {} saved",
+                            "{} to {}     ·     {} saved",
                             detect(&row.source).to_uppercase(),
                             kind.to_uppercase(),
                             row.outputs.len()

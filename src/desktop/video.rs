@@ -416,25 +416,40 @@ impl Picker {
             );
         }
         ui.separator();
-        let enabled = valid.is_ok() && self.sample_bytes > 0
+        let enabled = valid.is_ok()
+            && self.sample_bytes > 0
             && self.key.as_ref() == Some(&self.preview_key());
         let stat = if self.sample_bytes == 0 {
-            if self.error.is_empty() { "Calculating estimate…" } else { "No estimate available" }.to_owned()
+            if self.error.is_empty() {
+                "Calculating estimate…"
+            } else {
+                "No estimate available"
+            }
+            .to_owned()
         } else if let Some(count) = self.count() {
             let unit = if count == 1 { "frame" } else { "frames" };
             let mb = count as f64 * self.sample_bytes as f64 / 1e6;
             format!("About {count} {unit}   ·   {mb:.2} MB")
         } else {
-            format!("Count unknown   ·   {:.2} MB per frame", self.sample_bytes as f64 / 1e6)
+            format!(
+                "Count unknown   ·   {:.2} MB per frame",
+                self.sample_bytes as f64 / 1e6
+            )
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new(stat).font(bold(14.))).on_hover_text(
-                "Estimated from the preview and frame rate. Actual sizes and timing may vary."
+                "Estimated from the preview and frame rate. Actual sizes and timing may vary.",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let title = if single { "Save frame" } else { "Extract frames" };
+                let title = if single {
+                    "Save frame"
+                } else {
+                    "Extract frames"
+                };
                 let action = Button::new(RichText::new(title).color(t.on_accent()).font(bold(14.)))
-                    .min_size(vec2(145., 35.)).fill(t.accent).corner_radius(8.);
+                    .min_size(vec2(145., 35.))
+                    .fill(t.accent)
+                    .corner_radius(8.);
                 if ui.add_enabled(enabled, action).clicked() {
                     // Only the worker keeps a strong reference during extraction.
                     let job = self.configured();

@@ -87,7 +87,7 @@ impl Render {
         let mut pos=out.shapes.iter().rev().find_map(|item|{
             if let Shape::Text(t)=&item.shape && t.galley.text().trim().starts_with(needle){return Some(t.pos+t.galley.size()*0.5)}None
         }).unwrap_or_else(||panic!("Missing {needle}"));
-        if needle=="Timestamp" {pos.x+=285.;}
+        if needle=="Timestamp" {pos.x+=324.;}
         self.frame(app,vec![Event::PointerMoved(pos)]);
         for pressed in [true,false]{
             self.frame(app,vec![Event::PointerMoved(pos),Event::PointerButton{pos,button:PointerButton::Primary,pressed,modifiers:Default::default()}]);
@@ -144,7 +144,10 @@ fn capture_windows()->anyhow::Result<()>{
         app.history.insert(0,job);
     }
     app.queue.clear();app.home=true;app.status.clear();
+    for _ in 0..16 {r.frame(&mut app,vec![]);thread::sleep(Duration::from_millis(55));}
     r.render(&mut app,"home",false);
+    app.modal=Some(Dialog::Engines);
+    r.render(&mut app,"engines",true);
     app.modal=Some(Dialog::History);
     for job in app.history.iter().take(2){
         app.files.selected.insert((job.outputs[0].clone(),job.receipts[0].clone().unwrap()));

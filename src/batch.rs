@@ -326,7 +326,12 @@ pub fn run(
     #[cfg(all(feature = "desktop", windows))]
     ensure!(!*installing, "Rile is restarting for an update");
     if s.frames.is_some() {
-        ensure!(paths.iter().any(|p|catalog::category(&detect(p))=="video"),"Frame options require a video input");
+        ensure!(
+            paths
+                .iter()
+                .any(|p| catalog::category(&detect(p)) == "video"),
+            "Frame options require a video input"
+        );
     }
     let tasks = groups(paths, s);
     let names = Mutex::new(Names {
