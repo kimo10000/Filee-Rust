@@ -34,8 +34,8 @@ struct Asset {
 }
 
 #[derive(Clone, Debug)]
-struct Upgrade {
-    version: String,
+pub(super) struct Upgrade {
+    pub(super) version: String,
     path: String,
     bytes: u64,
     sha256: String,
@@ -58,20 +58,39 @@ fn select(release: Release, current: &str) -> Result<Option<Upgrade>> {
     if release.draft || release.prerelease {
         return Ok(None);
     }
-    let tag = release.tag_name.strip_prefix('v').context("Unexpected release name")?;
-    if version(tag).context("Unexpected release version")? <= version(current).context("Unknown local version")? {
+    let tag = release
+        .tag_name
+        .strip_prefix('v')
+        .context("Unexpected release name")?;
+    if version(tag).context("Unexpected release version")?
+        <= version(current).context("Unknown local version")?
+    {
         return Ok(None);
     }
     let name = format!("Rile-{tag}-Windows-x64-Setup.exe");
     let path = format!("/kimo10000/Rile/releases/download/v{tag}/{name}");
-    let asset = release.assets.into_iter().find(|asset| asset.name == name)
+    let asset = release
+        .assets
+        .into_iter()
+        .find(|asset| asset.name == name)
         .context("The Windows update is not available yet")?;
-    ensure!(asset.browser_download_url == format!("https://github.com{path}")
-        && (1..=MAX_SETUP).contains(&asset.size), "Unexpected Windows package");
-    let hash = asset.digest.as_deref().and_then(|s| s.strip_prefix("sha256:"))
+    ensure!(
+        asset.browser_download_url == format!("https://github.com{path}")
+            && (1..=MAX_SETUP).contains(&asset.size),
+        "Unexpected Windows package"
+    );
+    let hash = asset
+        .digest
+        .as_deref()
+        .and_then(|s| s.strip_prefix("sha256:"))
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .context("Missing release checksum")?;
-    Ok(Some(Upgrade { version: tag.into(), path, bytes: asset.size, sha256: hash.to_ascii_lowercase() }))
+    Ok(Some(Upgrade {
+        version: tag.into(),
+        path,
+        bytes: asset.size,
+        sha256: hash.to_ascii_lowercase(),
+    }))
 }
 
 fn latest() -> Result<Release> {
@@ -80,14 +99,60 @@ fn latest() -> Result<Release> {
 }
 
 fn cache() -> Result<PathBuf> {
-    let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-        .filter(|p| p.is_absolute()).context("No local app data folder")?;
+    let root = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .context("No local app data folder")?;
     Ok(root.join("Rile").join("updates"))
 }
 
+fn check_release() -> Result<Option<Upgrade>> {
+    if let Ok(folder) = cache() {
+        let _ = fs::remove_file(folder.join(format!("Rile-{CURRENT}.exe")));
+    }
+    select(latest()?, CURRENT)
+}
+
+// The tray can run for days before the first Home window exists.
+#[derive(Default)]
+pub(super) struct Notifier {
+    checked: Option<Instant>,
+    events: Option<Receiver<Option<Upgrade>>>,
+    announced: String,
+}
+
+impl Notifier {
+    pub(super) fn poll(&mut self, enabled: bool) -> Option<Upgrade> {
+        if !enabled || !packs::enabled() {
+            self.events = None;
+            self.checked = None;
+            return None;
+        }
+        if self.checked.is_none_or(|at| at.elapsed() >= PERIOD) {
+            self.checked = Some(Instant::now());
+            let (tx, rx) = mpsc::channel();
+            self.events = Some(rx);
+            thread::spawn(move || {
+                let _ = tx.send(check_release().ok().flatten());
+            });
+        }
+        let result = self.events.as_ref()?.try_recv().ok()?;
+        self.events = None;
+        let build = result?;
+        if self.announced == build.version {
+            return None;
+        }
+        self.announced.clone_from(&build.version);
+        Some(build)
+    }
+}
+
 fn receive(
-    mut source: impl Read, mut output: impl Write, build: &Upgrade,
-    stop: &AtomicBool, report: impl Fn(u64),
+    mut source: impl Read,
+    mut output: impl Write,
+    build: &Upgrade,
+    stop: &AtomicBool,
+    report: impl Fn(u64),
 ) -> Result<()> {
     let mut buffer = vec![0; 131072];
     let mut hash = Sha256::new();
@@ -95,22 +160,33 @@ fn receive(
     loop {
         ensure!(!stop.load(Ordering::Relaxed), "Update canceled");
         let n = source.read(&mut buffer)?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         total += n as u64;
         ensure!(total <= build.bytes, "Unexpected installer size");
         output.write_all(&buffer[..n])?;
         hash.update(&buffer[..n]);
         report(total);
     }
-    ensure!(total == build.bytes && format!("{:x}", hash.finalize()) == build.sha256,
-        "Installer verification failed");
+    ensure!(
+        total == build.bytes && format!("{:x}", hash.finalize()) == build.sha256,
+        "Installer verification failed"
+    );
     Ok(())
 }
 
-fn download(build: &Upgrade, stop: &AtomicBool, report: impl Fn(u64)) -> Result<tempfile::TempPath> {
+fn download(
+    build: &Upgrade,
+    stop: &AtomicBool,
+    report: impl Fn(u64),
+) -> Result<tempfile::TempPath> {
     let dir = cache()?;
     fs::create_dir_all(&dir)?;
-    let mut temp = tempfile::Builder::new().prefix("Rile-").suffix(".exe").tempfile_in(dir)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix("Rile-")
+        .suffix(".exe")
+        .tempfile_in(dir)?;
     receive(http::open(&build.path)?, &mut temp, build, stop, report)?;
     temp.as_file().sync_all()?;
     Ok(temp.into_temp_path())
@@ -118,22 +194,52 @@ fn download(build: &Upgrade, stop: &AtomicBool, report: impl Fn(u64)) -> Result<
 
 fn install(temp: tempfile::TempPath, build: &Upgrade) -> Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
-    let dir = std::env::current_exe()?.parent().context("Missing installation")?.to_owned();
-    ensure!(dir.join("engines/packs.json").is_file() && dir.join("rile-desktop.exe").is_file(),
-        "Install Rile using Setup before updating");
-    let mut gate = batch::INSTALLING.try_write().map_err(|_| anyhow::anyhow!("A conversion is running. Try again when it finishes."))?;
+    let dir = std::env::current_exe()?
+        .parent()
+        .context("Missing installation")?
+        .to_owned();
+    ensure!(
+        dir.join("engines/packs.json").is_file() && dir.join("rile-desktop.exe").is_file(),
+        "Install Rile using Setup before updating"
+    );
+    let mut gate = batch::INSTALLING
+        .try_write()
+        .map_err(|_| anyhow::anyhow!("A conversion is running. Try again when it finishes."))?;
     let setup = cache()?.join(format!("Rile-{}.exe", build.version));
     temp.persist(&setup)?;
     // Deny writes and deletion while checking the final file and handing it to Windows.
-    let file = fs::OpenOptions::new().read(true).share_mode(1).open(&setup)?;
-    receive(&file, std::io::sink(), build, &AtomicBool::new(false), |_| {})?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&setup)?;
+    receive(
+        &file,
+        std::io::sink(),
+        build,
+        &AtomicBool::new(false),
+        |_| {},
+    )?;
     let mut dest = std::ffi::OsString::from("/DIR=");
     dest.push(dunce::simplified(&dir));
-    Command::new(&setup)
-        .current_dir(&dir)
-        .args(["/SP-", "/SILENT", "/NORESTART", "/NOCLOSEAPPLICATIONS", "/RILEUPDATE=1"])
-        .arg(dest)
-        .spawn().context("Could not start Rile Setup")?;
+    let mut command = Command::new(&setup);
+    command.current_dir(&dir)
+        .args([
+            "/SP-",
+            "/SILENT",
+            "/NORESTART",
+            "/NOCLOSEAPPLICATIONS",
+            "/RILEUPDATE=1",
+        ])
+        .arg(dest);
+    // The disposable upgrade test has no interactive desktop to reopen.
+    #[cfg(test)]
+    command.arg("/NOLAUNCH=1");
+    let _child = command.spawn().context("Could not start Rile Setup")?;
+    #[cfg(test)]
+    {
+        let mut child = _child;
+        ensure!(child.wait()?.success(), "Windows Setup returned an error");
+    }
     *gate = true;
     Ok(())
 }
@@ -159,18 +265,24 @@ impl Updates {
         self.next.is_some()
     }
 
+    pub(super) fn announce(&mut self, build: Upgrade) {
+        if self.events.is_none() {
+            self.status.clear();
+            self.next = Some(build);
+        }
+    }
+
     fn check(&mut self, ctx: &Context) {
-        if self.events.is_some() { return; }
+        if self.events.is_some() {
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         self.events = Some(rx);
         self.last = Some(Instant::now());
         self.status = "Checking GitHub…".into();
         let wake = ctx.clone();
         thread::spawn(move || {
-            if let Ok(folder) = cache() {
-                let _ = fs::remove_file(folder.join(format!("Rile-{CURRENT}.exe")));
-            }
-            let result = latest().and_then(|release| select(release, CURRENT));
+            let result = check_release();
             let _ = tx.send(Message::Checked(result));
             wake.request_repaint();
         });
@@ -209,9 +321,14 @@ impl Desktop {
     }
 
     pub(super) fn poll_updates(&mut self, ctx: &Context) {
-        if !packs::enabled() { return; }
-        if self.prefs.check_updates {
-            let left = self.updates.last.map_or(Duration::ZERO, |at| PERIOD.saturating_sub(at.elapsed()));
+        if !packs::enabled() {
+            return;
+        }
+        if self.tray.is_none() && self.prefs.check_updates {
+            let left = self
+                .updates
+                .last
+                .map_or(Duration::ZERO, |at| PERIOD.saturating_sub(at.elapsed()));
             if left.is_zero() {
                 self.updates.check(ctx);
             } else {
@@ -226,21 +343,32 @@ impl Desktop {
                         Ok(new) => {
                             self.updates.status = if new.is_none() {
                                 "You have the latest version.".into()
-                            } else { String::new() };
+                            } else {
+                                String::new()
+                            };
                             self.updates.next = new;
                         }
-                        Err(e) => self.updates.status = format!("Could not check for updates. {e:#}"),
+                        Err(e) => {
+                            self.updates.status = format!("Could not check for updates. {e:#}")
+                        }
                     }
                 }
                 Ok(Message::Bytes(n)) => self.updates.bytes = n,
                 Ok(Message::Downloaded(result)) => {
                     self.updates.events = None;
-                    let canceled = self.updates.stop.take().is_none_or(|flag| flag.load(Ordering::Relaxed));
+                    let canceled = self
+                        .updates
+                        .stop
+                        .take()
+                        .is_none_or(|flag| flag.load(Ordering::Relaxed));
                     if canceled || !self.update_idle() {
-                        self.updates.status = "Update canceled. Finish any pending work before updating.".into();
+                        self.updates.status =
+                            "Update canceled. Finish any pending work before updating.".into();
                         continue;
                     }
-                    let result = result.and_then(|temp| install(temp, self.updates.next.as_ref().context("Missing update")?));
+                    let result = result.and_then(|temp| {
+                        install(temp, self.updates.next.as_ref().context("Missing update")?)
+                    });
                     match result {
                         Ok(()) => {
                             self.save_profile();
@@ -262,11 +390,26 @@ impl Desktop {
 
     pub(super) fn update_link(&mut self, ui: &Ui, rect: Rect, t: Palette) {
         let new = self.updates.available();
-        let title = if new { "Update available" } else { "Check for updates" };
-        if button(ui, "updates", rect, title, "", if new {t.accent} else {t.field},
-            if new {t.on_accent()} else {t.fg}).clicked() {
+        let title = if new {
+            "Update available"
+        } else {
+            "Check for updates"
+        };
+        if button(
+            ui,
+            "updates",
+            rect,
+            title,
+            "",
+            if new { t.accent } else { t.field },
+            if new { t.on_accent() } else { t.fg },
+        )
+        .clicked()
+        {
             self.modal = Some(Dialog::Updates);
-            if !new { self.updates.check(ui.ctx()); }
+            if !new {
+                self.updates.check(ui.ctx());
+            }
         }
     }
 
@@ -275,17 +418,38 @@ impl Desktop {
         if let Some(build) = self.updates.next.clone() {
             ui.label(RichText::new(format!("Rile {} is available", build.version)).font(bold(17.)));
             ui.label("Rile will close, install the update and reopen. Your engines, settings and history stay in place.");
-            ui.hyperlink_to("Release notes", format!("https://github.com/kimo10000/Rile/releases/tag/v{}", build.version));
+            ui.hyperlink_to(
+                "Release notes",
+                format!(
+                    "https://github.com/kimo10000/Rile/releases/tag/v{}",
+                    build.version
+                ),
+            );
             if let Some(stop) = &self.updates.stop {
-                ui.add(ProgressBar::new(self.updates.bytes as f32 / build.bytes as f32).show_percentage());
-                if ui.button("Cancel").clicked() { stop.store(true, Ordering::Relaxed); }
+                ui.add(
+                    ProgressBar::new(self.updates.bytes as f32 / build.bytes as f32)
+                        .show_percentage(),
+                );
+                if ui.button("Cancel").clicked() {
+                    stop.store(true, Ordering::Relaxed);
+                }
             } else {
                 let ready = self.update_idle();
-                if !ready { ui.label("Finish conversions and clear the batch list before updating."); }
-                let text = format!("Update & restart  ·  {:.1} MB", build.bytes as f64 / 1_000_000.);
+                if !ready {
+                    ui.label("Finish conversions and clear the batch list before updating.");
+                }
+                let text = format!(
+                    "Update & restart  ·  {:.1} MB",
+                    build.bytes as f64 / 1_000_000.
+                );
                 let primary = Button::new(RichText::new(text).color(t.on_accent()))
-                    .fill(t.accent).min_size(vec2(226., 36.)).corner_radius(8.);
-                if ui.add_enabled(ready && self.updates.events.is_none(), primary).clicked() {
+                    .fill(t.accent)
+                    .min_size(vec2(226., 36.))
+                    .corner_radius(8.);
+                if ui
+                    .add_enabled(ready && self.updates.events.is_none(), primary)
+                    .clicked()
+                {
                     self.updates.start(ui.ctx(), build);
                 }
             }
@@ -294,10 +458,19 @@ impl Desktop {
             ui.label(&self.updates.status);
         }
         ui.separator();
-        if ui.checkbox(&mut self.prefs.check_updates, "Check GitHub automatically every six hours").changed() {
+        if ui
+            .checkbox(
+                &mut self.prefs.check_updates,
+                "Check GitHub automatically every six hours",
+            )
+            .changed()
+        {
             self.save_profile();
         }
-        if ui.add_enabled(self.updates.events.is_none(), Button::new("Check now")).clicked() {
+        if ui
+            .add_enabled(self.updates.events.is_none(), Button::new("Check now"))
+            .clicked()
+        {
             self.updates.check(ui.ctx());
         }
     }
@@ -349,6 +522,60 @@ mod tests {
         receive(&b"abc"[..], std::io::sink(), &build, &stop, |_| {})?;
         stop.store(true, Ordering::Relaxed);
         assert!(receive(&b"abc"[..], std::io::sink(), &build, &stop, |_| {}).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hosted_install_public_update() -> Result<()> {
+        if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+            || std::env::var("RILE_TEST_UPGRADE").as_deref() != Ok("yes")
+        {
+            return Ok(());
+        }
+        // The release workflow places this test host in a real v0.4.1
+        // installation. Use the prior version only for the version comparison.
+        let build = select(latest()?, "0.4.1")?.context("No update from 0.4.1")?;
+        ensure!(build.version == CURRENT, "Latest release changed");
+        let ctx = Context::default();
+        configure(&ctx);
+        let mut app = Desktop::new(vec![], Engines::discover());
+        app.prefs.check_updates = false;
+        app.updates.announce(build);
+        ensure!(app.updates.available(), "Did not announce update");
+        app.modal = Some(Dialog::Updates);
+        let draw = |app: &mut Desktop, events| {
+            ctx.run(RawInput {
+                screen_rect: Some(box_at(0., 0., 895., 640.)),
+                events,
+                focused: true,
+                ..Default::default()
+            }, |ctx| app.draw(ctx))
+        };
+        for _ in 0..4 {
+            draw(&mut app, vec![]);
+        }
+        let frame = draw(&mut app, vec![]);
+        let pos = frame.shapes.iter().find_map(|item| {
+            if let Shape::Text(text) = &item.shape
+                && text.galley.text().starts_with("Update & restart")
+            {
+                return Some(text.pos + text.galley.size() * 0.5);
+            }
+            None
+        }).context("Missing Update & restart button")?;
+        draw(&mut app, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            draw(&mut app, vec![Event::PointerMoved(pos), Event::PointerButton {
+                pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default(),
+            }]);
+        }
+        let started = Instant::now();
+        while app.updates.events.is_some() {
+            ensure!(started.elapsed() < Duration::from_secs(240), "Update timed out");
+            draw(&mut app, vec![]);
+            thread::sleep(Duration::from_millis(40));
+        }
+        ensure!(app.quit, "Update did not install: {}", app.updates.status);
         Ok(())
     }
 

@@ -292,6 +292,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 PostMessageW(hwnd, RECOVER, 0, 0);
                 0
             }
+            TRAY if lp as u32 == NIN_BALLOONUSERCLICK => {
+                PostMessageW(hwnd, ACTION, 7, 0);
+                0
+            }
             TRAY if matches!(
                 lp as u32,
                 WM_LBUTTONUP | NIN_SELECT | NIN_KEYSELECT | WM_RBUTTONUP | WM_CONTEXTMENU
@@ -366,6 +370,29 @@ fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
     }
     data
 }
+fn announce_update(hwnd: HWND, version: &str) {
+    let mut info = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_INFO,
+        ..Default::default()
+    };
+    let title = format!("Rile {version} is available");
+    let body = "Click to review the update. Your conversion tools stay installed.";
+    for (slot, c) in info.szInfoTitle.iter_mut().zip(title.encode_utf16()) {
+        *slot = c;
+    }
+    for (slot, c) in info.szInfo.iter_mut().zip(body.encode_utf16()) {
+        *slot = c;
+    }
+    // SAFETY: Send a notification to our existing tray entry with fixed-size buffers.
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &info);
+    }
+}
+
 fn register_icon(entry: &NOTIFYICONDATAW) -> bool {
     // SAFETY: Both calls use the same live window/icon pair. A duplicate
     // TaskbarCreated broadcast can mean our icon is already registered.
@@ -508,7 +535,10 @@ impl Tray {
                 let notify = |event| {
                     let show = matches!(
                         &event,
-                        Notice::Open(false) | Notice::Settings | Notice::Need(_) | Notice::AgentStopped(_)
+                        Notice::Open(false)
+                            | Notice::Settings
+                            | Notice::ShowUpdate | Notice::Need(_)
+                            | Notice::AgentStopped(_)
                     );
                     let quit = matches!(&event, Notice::Open(true));
                     if events.send(event).is_err() {
@@ -598,6 +628,7 @@ fn agent(
         }
         // The notification icon and the OLE drop target recover independently.
         let mut entry = tray(hwnd);
+        let mut notifier = updates::Notifier::default();
         let target: IDropTarget = Target(drag_tx, zone.clone()).into();
         let handle = windows::Win32::Foundation::HWND(hwnd);
         let mut ole_ready = false;
@@ -658,6 +689,7 @@ fn agent(
                 } else if msg.message == REOPEN || msg.message == ACTION {
                     let action = match msg.wParam {
                         2 => menu(hwnd, prefs.gesture, health.drop_error.is_none()),
+                        7 => 7,
                         6 => 3, // close the tray host through the normal Quit path
                         3 | 4 => {
                             trigger.turn(choices.len(), if msg.wParam == 3 { -1 } else { 1 });
@@ -665,7 +697,7 @@ fn agent(
                         }
                         _ => 1,
                     };
-                    if matches!(action, 1 | 3 | 5) {
+                    if matches!(action, 1 | 3 | 5 | 7) {
                         manual = false;
                         preview_until = None;
                         result_until = None;
@@ -675,6 +707,8 @@ fn agent(
                     }
                     if action == 4 {
                         manual = true;
+                    } else if action == 7 {
+                        notify(Notice::ShowUpdate);
                     } else if action == 5 {
                         notify(Notice::Settings);
                     } else if action == 2 {
@@ -699,6 +733,12 @@ fn agent(
                 }
             }
             let now = Instant::now();
+            if let Some(update) = notifier.poll(prefs.check_updates) {
+                if health.icon {
+                    announce_update(hwnd, &update.version);
+                }
+                notify(Notice::Available(update));
+            }
             if now >= next_retry && (!health.icon || health.drop_error.is_some()) {
                 if !health.icon {
                     if entry.hIcon.is_null() {

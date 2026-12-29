@@ -265,7 +265,9 @@ pub fn run(
 ) -> Result<Vec<Outcome>> {
     s.check()?;
     #[cfg(all(feature = "desktop", windows))]
-    let installing = INSTALLING.read().map_err(|_| anyhow::anyhow!("Cannot check update state"))?;
+    let installing = INSTALLING
+        .read()
+        .map_err(|_| anyhow::anyhow!("Cannot check update state"))?;
     #[cfg(all(feature = "desktop", windows))]
     ensure!(!*installing, "Rile is restarting for an update");
     let tasks = groups(paths, s);

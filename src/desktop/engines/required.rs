@@ -41,8 +41,10 @@ pub(in crate::desktop) fn ask(
         match wait.recv_timeout(Duration::from_millis(150)) {
             Ok(ready) => {
                 settings.active()?;
-                anyhow::ensure!(packs::missing(paths, &settings.target, &ready).is_empty(),
-                    "Required engine is still unavailable");
+                anyhow::ensure!(
+                    packs::missing(paths, &settings.target, &ready).is_empty(),
+                    "Required engine is still unavailable"
+                );
                 return Ok(ready);
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -108,7 +110,10 @@ impl Desktop {
             if !req.ids.contains(&id) {
                 continue;
             }
-            let bytes = downloads.available.as_ref().and_then(|i| i.get(id))
+            let bytes = downloads
+                .available
+                .as_ref()
+                .and_then(|i| i.get(id))
                 .map_or(0, |p| p.bytes);
             total += bytes;
             ui.horizontal(|ui| {
@@ -132,7 +137,10 @@ impl Desktop {
         if !req.error.is_empty() {
             ui.colored_label(t.tint(RED), short(&req.error, 160));
         }
-        ui.colored_label(t.sub, "Your files stay on this PC. Conversion continues automatically after installation.");
+        ui.colored_label(
+            t.sub,
+            "Your files stay on this PC. Conversion continues automatically after installation.",
+        );
         ui.separator();
         let mut confirm = false;
         let mut cancel = false;
@@ -140,7 +148,9 @@ impl Desktop {
             if !req.downloading {
                 let text = format!("Download & convert  ·  {}", mb(total));
                 let button = Button::new(RichText::new(text).color(t.on_accent()))
-                    .fill(t.accent).min_size(vec2(220., 34.)).corner_radius(8.);
+                    .fill(t.accent)
+                    .min_size(vec2(220., 34.))
+                    .corner_radius(8.);
                 confirm = ui.add_enabled(total > 0, button).clicked();
             }
             cancel = ui.button("Cancel").clicked();
@@ -169,7 +179,10 @@ mod tests {
         assert!(packs::missing(&["sample.pdf".into()], "txt", &e).is_empty());
         assert!(packs::missing(&["sample.docx".into()], "pdf", &e).is_empty());
         assert!(packs::missing(&["sample.png".into()], "pdf", &e).is_empty());
-        assert_eq!(packs::missing(&["a.png".into(), "b.doc".into()], "txt", &e), ["tesseract", "libreoffice"]);
+        assert_eq!(
+            packs::missing(&["a.png".into(), "b.doc".into()], "txt", &e),
+            ["tesseract", "libreoffice"]
+        );
         assert!(e.selectable(&["mp4".into()], true).contains(&"mp3"));
         assert!(!e.choices(&["mp4".into()]).contains(&"mp3"));
         assert!(!e.selectable(&["png".into()], true).contains(&"mp3"));
@@ -200,43 +213,67 @@ mod tests {
         app.select("jxl");
         assert!(app.choices(&[]).contains(&"jxl"));
         let draw = |app: &mut Desktop, events| {
-            ctx.run(RawInput {
-                screen_rect: Some(box_at(0., 0., 895., 640.)),
-                events,
-                focused: true,
-                ..Default::default()
-            }, |ctx| app.draw(ctx))
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(box_at(0., 0., 895., 640.)),
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ctx| app.draw(ctx),
+            )
         };
         for action in ["Cancel", "Download & convert"] {
             app.start();
             let started = std::time::Instant::now();
             while app.modal != Some(Dialog::Required) {
-                assert!(started.elapsed() < Duration::from_secs(15), "No prompt: {}", app.status);
+                assert!(
+                    started.elapsed() < Duration::from_secs(15),
+                    "No prompt: {}",
+                    app.status
+                );
                 draw(&mut app, vec![]);
                 thread::sleep(Duration::from_millis(15));
             }
-            for _ in 0..4 { draw(&mut app, vec![]); }
+            for _ in 0..4 {
+                draw(&mut app, vec![]);
+            }
             let frame = draw(&mut app, vec![]);
-            let position = |label: &str| frame.shapes.iter().find_map(|item| {
-                if let Shape::Text(text) = &item.shape
-                    && text.galley.text().starts_with(label)
-                {
-                    return Some(text.pos + text.galley.size() * 0.5);
-                }
-                None
-            });
+            let position = |label: &str| {
+                frame.shapes.iter().find_map(|item| {
+                    if let Shape::Text(text) = &item.shape
+                        && text.galley.text().starts_with(label)
+                    {
+                        return Some(text.pos + text.galley.size() * 0.5);
+                    }
+                    None
+                })
+            };
             assert!(position("ImageMagick").is_some());
             assert!(position("FFmpeg").is_none());
             assert!(!app.engines.has("magick") && !dest.join("photo.jxl").exists());
             let pos = position(action).expect("Missing action");
             draw(&mut app, vec![InputEvent::PointerMoved(pos)]);
             for pressed in [true, false] {
-                draw(&mut app, vec![InputEvent::PointerMoved(pos), InputEvent::PointerButton {
-                    pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default(),
-                }]);
+                draw(
+                    &mut app,
+                    vec![
+                        InputEvent::PointerMoved(pos),
+                        InputEvent::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::default(),
+                        },
+                    ],
+                );
             }
             while app.busy() {
-                assert!(started.elapsed() < Duration::from_secs(150), "{}", app.status);
+                assert!(
+                    started.elapsed() < Duration::from_secs(150),
+                    "{}",
+                    app.status
+                );
                 draw(&mut app, vec![]);
                 if let Some(req) = app.downloads.requests.front() {
                     assert!(req.error.is_empty(), "{}", req.error);

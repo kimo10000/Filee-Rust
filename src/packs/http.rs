@@ -48,7 +48,10 @@ pub(crate) fn open(path: &str) -> Result<Response> {
 }
 
 pub(crate) fn latest() -> Result<Response> {
-    request(w!("api.github.com"), "/repos/kimo10000/Rile/releases/latest")
+    request(
+        w!("api.github.com"),
+        "/repos/kimo10000/Rile/releases/latest",
+    )
 }
 
 fn request(host: *const u16, path: &str) -> Result<Response> {

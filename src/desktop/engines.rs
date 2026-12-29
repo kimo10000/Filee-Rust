@@ -1,7 +1,7 @@
 mod required;
-pub(super) use required::{Request, ask};
 use super::*;
 use crate::packs::{self, Index, Progress};
+pub(super) use required::{Request, ask};
 use std::sync::atomic::AtomicBool;
 
 const ROWS: &[(&str, &str, &str)] = &[

@@ -285,8 +285,7 @@ impl Engines {
                 sources.iter().all(|src| match route(src, to, self) {
                     Ok(_) => true,
                     Err(id) => downloads && PORTABLE.iter().any(|(key, _)| *key == id),
-                })
-                    && (!sources.iter().all(|src| src == to) || *to == "pdf")
+                }) && (!sources.iter().all(|src| src == to) || *to == "pdf")
             })
             .collect::<Vec<_>>();
         if let Some(s) = sources.first() {

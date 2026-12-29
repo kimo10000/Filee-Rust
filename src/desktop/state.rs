@@ -13,6 +13,10 @@ pub(super) enum Notice {
     #[cfg(windows)]
     Tray(gesture::Health),
     #[cfg(windows)]
+    Available(updates::Upgrade),
+    #[cfg(windows)]
+    ShowUpdate,
+    #[cfg(windows)]
     Input(gesture::Trace),
     #[cfg(windows)]
     AgentStopped(String),
@@ -108,6 +112,10 @@ impl Desktop {
                 Notice::Open(quit) => return Ok(!quit),
                 Notice::Need(req) => {
                     self.downloads.requests.push_back(req);
+                    return Ok(true);
+                }
+                Notice::ShowUpdate => {
+                    self.modal = Some(Dialog::Updates);
                     return Ok(true);
                 }
                 Notice::Settings => {
@@ -207,7 +215,8 @@ impl Desktop {
                         if let Some(ctx) = wake.get() {
                             ctx.request_repaint();
                         }
-                    }).ok()
+                    })
+                    .ok()
                 },
             );
             if let Err(e) = run {
@@ -259,6 +268,15 @@ impl Desktop {
             Notice::Problem(msg) => self.problem(msg),
             Notice::Stopped(root) => {
                 self.background.running.remove(&root);
+            }
+            #[cfg(windows)]
+            Notice::Available(build) => self.updates.announce(build),
+            #[cfg(windows)]
+            Notice::ShowUpdate => {
+                if let Some(ctx) = _view {
+                    self.show_home(ctx);
+                }
+                self.modal = Some(Dialog::Updates);
             }
             #[cfg(windows)]
             Notice::Input(trace) => {
