@@ -537,7 +537,8 @@ impl Tray {
                         &event,
                         Notice::Open(false)
                             | Notice::Settings
-                            | Notice::ShowUpdate | Notice::Need(_)
+                            | Notice::ShowUpdate
+                            | Notice::Need(_)
                             | Notice::AgentStopped(_)
                     );
                     let quit = matches!(&event, Notice::Open(true));

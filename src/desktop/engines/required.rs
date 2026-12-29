@@ -282,7 +282,7 @@ mod tests {
             }
             if action == "Cancel" {
                 assert!(!dest.join("photo.jxl").exists() && Engines::discover().0.is_empty());
-                assert!(app.queue.contains(&source));
+                assert_eq!(app.queue, [dunce::canonicalize(&source)?]);
             }
         }
         assert_eq!(app.engines.0.len(), 1);

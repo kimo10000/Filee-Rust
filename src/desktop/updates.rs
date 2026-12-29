@@ -222,7 +222,8 @@ fn install(temp: tempfile::TempPath, build: &Upgrade) -> Result<()> {
     let mut dest = std::ffi::OsString::from("/DIR=");
     dest.push(dunce::simplified(&dir));
     let mut command = Command::new(&setup);
-    command.current_dir(&dir)
+    command
+        .current_dir(&dir)
         .args([
             "/SP-",
             "/SILENT",
@@ -544,34 +545,53 @@ mod tests {
         ensure!(app.updates.available(), "Did not announce update");
         app.modal = Some(Dialog::Updates);
         let draw = |app: &mut Desktop, events| {
-            ctx.run(RawInput {
-                screen_rect: Some(box_at(0., 0., 895., 640.)),
-                events,
-                focused: true,
-                ..Default::default()
-            }, |ctx| app.draw(ctx))
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(box_at(0., 0., 895., 640.)),
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ctx| app.draw(ctx),
+            )
         };
         for _ in 0..4 {
             draw(&mut app, vec![]);
         }
         let frame = draw(&mut app, vec![]);
-        let pos = frame.shapes.iter().find_map(|item| {
-            if let Shape::Text(text) = &item.shape
-                && text.galley.text().starts_with("Update & restart")
-            {
-                return Some(text.pos + text.galley.size() * 0.5);
-            }
-            None
-        }).context("Missing Update & restart button")?;
+        let pos = frame
+            .shapes
+            .iter()
+            .find_map(|item| {
+                if let Shape::Text(text) = &item.shape
+                    && text.galley.text().starts_with("Update & restart")
+                {
+                    return Some(text.pos + text.galley.size() * 0.5);
+                }
+                None
+            })
+            .context("Missing Update & restart button")?;
         draw(&mut app, vec![Event::PointerMoved(pos)]);
         for pressed in [true, false] {
-            draw(&mut app, vec![Event::PointerMoved(pos), Event::PointerButton {
-                pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default(),
-            }]);
+            draw(
+                &mut app,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::default(),
+                    },
+                ],
+            );
         }
         let started = Instant::now();
         while app.updates.events.is_some() {
-            ensure!(started.elapsed() < Duration::from_secs(240), "Update timed out");
+            ensure!(
+                started.elapsed() < Duration::from_secs(240),
+                "Update timed out"
+            );
             draw(&mut app, vec![]);
             thread::sleep(Duration::from_millis(40));
         }
