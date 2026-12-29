@@ -46,7 +46,10 @@ pub fn command(tool: &str, e: &Engines) -> Result<Command> {
     cmd.stdin(Stdio::null()).stdout(Stdio::null());
     Ok(cmd)
 }
-pub fn run(mut cmd: Command, s: &Settings) -> Result<()> {
+pub fn run(cmd: Command, s: &Settings) -> Result<()> {
+    monitored(cmd,s, || {}).map(|_| ())
+}
+pub fn monitored(mut cmd:Command, s:&Settings, mut tick: impl FnMut())-> Result<fs::File> {
     s.active()?;
     let name = cmd.get_program().to_string_lossy().into_owned();
     let mut log = tempfile::tempfile()?;
@@ -65,6 +68,7 @@ pub fn run(mut cmd: Command, s: &Settings) -> Result<()> {
             s.active()?;
             bail!("{name} timed out")
         }
+        tick();
         thread::sleep(Duration::from_millis(60));
     };
     if !status.success() {
@@ -76,7 +80,8 @@ pub fn run(mut cmd: Command, s: &Settings) -> Result<()> {
             String::from_utf8_lossy(&buf).trim()
         )
     }
-    Ok(())
+    tick();
+    Ok(log)
 }
 pub fn magick(src: &Path, dst: &Path, e: &Engines, s: &Settings, intermediate: bool) -> Result<()> {
     let mut cmd = command("magick", e)?;
@@ -134,6 +139,27 @@ pub fn office(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
     fs::rename(output, dst)?;
     Ok(())
 }
+pub fn video_filters(s: &Settings) -> Vec<String> {
+        let mut filters: Vec<String> = vec![];
+        match s.rotate {
+            90 => filters.push("transpose=1".into()),
+            180 => filters.push("hflip,vflip".into()),
+            270 => filters.push("transpose=2".into()),
+            _ => {}
+        }
+        if s.grayscale {
+            filters.push("hue=s=0".into())
+        }
+        let width = s.width.or(if s.target == "gif" { Some(480) } else { None });
+        if width.is_some() || s.height.is_some() {
+            let w = width.map_or("iw".into(), |v| format!("min({v},iw)"));
+            let h = s.height.map_or("ih".into(), |v| format!("min({v},ih)"));
+            filters.push(format!(
+                "scale=w='{w}':h='{h}':force_original_aspect_ratio=decrease:flags=lanczos"
+            ));
+        }
+    filters
+}
 fn media(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
     let mut cmd = command("ffmpeg", e)?;
     cmd.args([
@@ -182,24 +208,7 @@ fn media(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
         ]);
     } else {
         cmd.args(["-map", "0:v:0"]);
-        let mut filters: Vec<String> = vec![];
-        match s.rotate {
-            90 => filters.push("transpose=1".into()),
-            180 => filters.push("hflip,vflip".into()),
-            270 => filters.push("transpose=2".into()),
-            _ => {}
-        }
-        if s.grayscale {
-            filters.push("hue=s=0".into())
-        }
-        let width = s.width.or(if to == "gif" { Some(480) } else { None });
-        if width.is_some() || s.height.is_some() {
-            let w = width.map_or("iw".into(), |v| format!("min({v},iw)"));
-            let h = s.height.map_or("ih".into(), |v| format!("min({v},ih)"));
-            filters.push(format!(
-                "scale=w='{w}':h='{h}':force_original_aspect_ratio=decrease:flags=lanczos"
-            ));
-        }
+        let mut filters = video_filters(s);
         if VIDEO.contains(&to) {
             cmd.args(["-map", "0:a:0?", "-pix_fmt", "yuv420p"]);
             filters.push("pad=ceil(iw/2)*2:ceil(ih/2)*2".to_string());
@@ -227,7 +236,7 @@ fn media(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
             filters.insert(0, "fps=12".into());
             filters.push("split[a][b];[a]palettegen[p];[b][p]paletteuse".into());
         } else {
-            cmd.args(["-an", "-frames:v", "1", "-update", "1"]);
+            bail!("Select a frame extraction mode");
         }
         if !filters.is_empty() {
             cmd.arg("-vf").arg(filters.join(","));
@@ -303,7 +312,7 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
                 c.arg(input).arg(dst.with_extension(""));
             }
             run(c, s)?;
-            ensure!(dst.exists(), "OCR produced no text");
+            ensure!(!fs::read_to_string(dst)?.trim().is_empty(), "OCR found no readable text");
             Ok(())
         }
         _ => bail!("Unsupported engine"),

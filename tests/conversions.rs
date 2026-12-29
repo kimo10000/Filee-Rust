@@ -444,6 +444,7 @@ fn profiles_are_reusable_and_do_not_restore_destructive_options() {
     assert!(profile.add("portfolio", &s).is_err());
     profile.shortcuts.insert("webp".into(), "Portfolio".into());
     profile.history.push(Outcome {
+        receipts:vec![],
         source: "sample.jpg".into(),
         outputs: vec!["sample.webp".into()],
         state: "done".into(),
