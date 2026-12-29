@@ -119,6 +119,8 @@ fn hosted_https_release_redirect() -> Result<()> {
     open("/kimo10000/Rile/releases/download/v0.4.0/Rile-0.4.0-Windows-x64-Tray.zip.sha256")?
         .take(256)
         .read_to_string(&mut checksum)?;
-    assert!(checksum.starts_with("041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8"));
+    assert!(
+        checksum.starts_with("041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8")
+    );
     Ok(())
 }

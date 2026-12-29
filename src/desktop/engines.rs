@@ -195,7 +195,11 @@ impl Desktop {
                             match job.state {
                                 Progress::Receiving(n) => {
                                     let fraction = n as f32 / pack.bytes as f32;
-                                    ui.add(ProgressBar::new(fraction).desired_width(98.).show_percentage());
+                                    ui.add(
+                                        ProgressBar::new(fraction)
+                                            .desired_width(98.)
+                                            .show_percentage(),
+                                    );
                                 }
                                 Progress::Unpacking => {
                                     ui.colored_label(t.accent, "Installing…");
@@ -246,6 +250,16 @@ impl Desktop {
                 }
             }
         });
+        if total > 0 && downloads.job.is_none() {
+            ui.horizontal(|ui| {
+                let url = concat!(
+                    "https://github.com/kimo10000/Rile/releases/tag/v",
+                    env!("CARGO_PKG_VERSION")
+                );
+                ui.hyperlink_to("Manual downloads", url);
+                ui.label(RichText::new("Save a pack, then choose Install from file.").color(t.sub));
+            });
+        }
         if !downloads.note.is_empty() {
             ui.colored_label(t.tint(RED), short(&downloads.note, 135));
         }
@@ -258,6 +272,58 @@ impl Desktop {
             Some("all") => self.downloads.begin(&ctx, missing, None),
             Some(id) => self.downloads.begin(&ctx, vec![id], None),
             None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_picker_shows_only_missing_downloads_without_starting_one() {
+        let ctx = Context::default();
+        configure(&ctx);
+        let mut app = Desktop::new(vec![], Engines::default());
+        app.modal = Some(Dialog::Engines);
+        let mut index = Index::new();
+        for (id, _) in catalog::PORTABLE {
+            let pack = packs::Pack {
+                bytes: 20_000_000,
+                sha256: "0".repeat(64),
+            };
+            index.insert(id.to_string(), pack);
+        }
+        app.downloads.available = Some(index);
+        for count in [0, 1, 7] {
+            for &(id, path) in &catalog::PORTABLE[..count] {
+                app.engines.0.insert(id, path.into());
+            }
+            app.dark = count == 1;
+            let mut labels = Vec::new();
+            for _ in 0..3 {
+                let input = RawInput {
+                    screen_rect: Some(box_at(0., 0., 895., 640.)),
+                    ..Default::default()
+                };
+                let output = ctx.run(input, |ctx| app.draw(ctx));
+                labels.clear();
+                for item in output.shapes {
+                    if let Shape::Text(text) = item.shape {
+                        labels.push(text.galley.text().to_owned());
+                    }
+                }
+            }
+            let matches = |name: &str| labels.iter().filter(|s| *s == name).count();
+            assert_eq!(matches("Download"), 7 - count, "{labels:?}");
+            assert_eq!(matches("Ready"), count);
+            assert_eq!(matches("Manual downloads"), usize::from(count < 7));
+            assert_eq!(matches("Install from file…"), usize::from(count < 7));
+            if count < 7 {
+                let size = mb((7 - count) as u64 * 20_000_000);
+                assert_eq!(matches(&format!("Download all · {size}")), 1);
+            }
+            assert!(app.downloads.job.is_none());
         }
     }
 }

@@ -31,7 +31,10 @@ pub enum Progress {
 
 fn root() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
-    Ok(exe.parent().context("Missing app directory")?.join("engines"))
+    Ok(exe
+        .parent()
+        .context("Missing app directory")?
+        .join("engines"))
 }
 
 fn entry(id: &str) -> Result<&'static str> {
@@ -43,7 +46,8 @@ fn entry(id: &str) -> Result<&'static str> {
 }
 
 pub fn index() -> Result<Index> {
-    let json = fs::read(root()?.join("packs.json")).context("Run Rile Setup to restore the engine list")?;
+    let json = fs::read(root()?.join("packs.json"))
+        .context("Run Rile Setup to restore the engine list")?;
     let packs: Index = serde_json::from_slice(&json)?;
     ensure!(
         packs.len() == catalog::PORTABLE.len()
@@ -108,7 +112,10 @@ fn stage(
     let relative = entry(id)?;
     let name = relative.split('/').next().context("Missing engine name")?;
     let dest = dir.join(name);
-    ensure!(!dest.exists(), "This engine folder already exists. Scan again.");
+    ensure!(
+        !dest.exists(),
+        "This engine folder already exists. Scan again."
+    );
     let tmp = tempfile::Builder::new()
         .prefix(".rile-")
         .tempdir_in(dir)
@@ -132,7 +139,8 @@ fn stage(
     }
     drop(output);
     ensure!(
-        received == pack.bytes && format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&pack.sha256),
+        received == pack.bytes
+            && format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&pack.sha256),
         "Verification failed. Download the pack for this version of Rile."
     );
     settings.active()?;
