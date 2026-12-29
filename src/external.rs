@@ -47,9 +47,9 @@ pub fn command(tool: &str, e: &Engines) -> Result<Command> {
     Ok(cmd)
 }
 pub fn run(cmd: Command, s: &Settings) -> Result<()> {
-    monitored(cmd,s, || {}).map(|_| ())
+    monitored(cmd, s, || {}).map(|_| ())
 }
-pub fn monitored(mut cmd:Command, s:&Settings, mut tick: impl FnMut())-> Result<fs::File> {
+pub fn monitored(mut cmd: Command, s: &Settings, mut tick: impl FnMut()) -> Result<fs::File> {
     s.active()?;
     let name = cmd.get_program().to_string_lossy().into_owned();
     let mut log = tempfile::tempfile()?;
@@ -140,24 +140,24 @@ pub fn office(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
     Ok(())
 }
 pub fn video_filters(s: &Settings) -> Vec<String> {
-        let mut filters: Vec<String> = vec![];
-        match s.rotate {
-            90 => filters.push("transpose=1".into()),
-            180 => filters.push("hflip,vflip".into()),
-            270 => filters.push("transpose=2".into()),
-            _ => {}
-        }
-        if s.grayscale {
-            filters.push("hue=s=0".into())
-        }
-        let width = s.width.or(if s.target == "gif" { Some(480) } else { None });
-        if width.is_some() || s.height.is_some() {
-            let w = width.map_or("iw".into(), |v| format!("min({v},iw)"));
-            let h = s.height.map_or("ih".into(), |v| format!("min({v},ih)"));
-            filters.push(format!(
-                "scale=w='{w}':h='{h}':force_original_aspect_ratio=decrease:flags=lanczos"
-            ));
-        }
+    let mut filters: Vec<String> = vec![];
+    match s.rotate {
+        90 => filters.push("transpose=1".into()),
+        180 => filters.push("hflip,vflip".into()),
+        270 => filters.push("transpose=2".into()),
+        _ => {}
+    }
+    if s.grayscale {
+        filters.push("hue=s=0".into())
+    }
+    let width = s.width.or(if s.target == "gif" { Some(480) } else { None });
+    if width.is_some() || s.height.is_some() {
+        let w = width.map_or("iw".into(), |v| format!("min({v},iw)"));
+        let h = s.height.map_or("ih".into(), |v| format!("min({v},ih)"));
+        filters.push(format!(
+            "scale=w='{w}':h='{h}':force_original_aspect_ratio=decrease:flags=lanczos"
+        ));
+    }
     filters
 }
 fn media(src: &Path, dst: &Path, e: &Engines, s: &Settings) -> Result<()> {
@@ -312,7 +312,10 @@ pub fn convert(route: Route, src: &Path, dst: &Path, e: &Engines, s: &Settings) 
                 c.arg(input).arg(dst.with_extension(""));
             }
             run(c, s)?;
-            ensure!(!fs::read_to_string(dst)?.trim().is_empty(), "OCR found no readable text");
+            ensure!(
+                !fs::read_to_string(dst)?.trim().is_empty(),
+                "OCR found no readable text"
+            );
             Ok(())
         }
         _ => bail!("Unsupported engine"),

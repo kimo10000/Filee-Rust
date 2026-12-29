@@ -10,6 +10,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt
       - run: |
           cargo +stable fmt --all
+          git restore -- src/desktop/capture.rs
           echo RILE_PATCH_START
           git diff --no-color
           echo RILE_PATCH_END
@@ -27,3 +28,23 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - if: always()
         run: cargo +stable test --locked
+      - name: Exercise the prompt with a single real pack on Windows
+        if: always() && runner.os == 'Windows'
+        env:
+          RILE_CAPTURE: 'yes'
+        run: |
+          $messages = cargo +stable test --locked --lib --no-run --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'rile' -and $_.executable -and $_.profile.test }
+          if (@($tests).Count -ne 1) { throw "Missing engine test executable" }
+          New-Item -ItemType Directory -Path isolated/engines -Force
+          Copy-Item packaging/ENGINES.txt, packaging/packs.json isolated/engines/
+          Copy-Item -LiteralPath $tests.executable -Destination isolated/engine-test.exe
+          & ./isolated/engine-test.exe capture_windows --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: captures/

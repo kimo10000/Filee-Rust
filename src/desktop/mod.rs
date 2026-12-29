@@ -1,4 +1,6 @@
 mod art;
+mod video;
+mod history;
 mod dialogs;
 mod engines;
 #[cfg(not(windows))]
@@ -38,6 +40,8 @@ use std::{
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Dialog {
     History,
+    Delete,
+    Frames,
     Engines,
     Required,
     #[cfg(windows)]
@@ -52,6 +56,7 @@ enum Dialog {
 }
 enum Update {
     Need(engines::Request),
+    Frames(Box<video::Picker>),
     Item(Outcome),
     Done(Result<(), String>),
 }
@@ -76,6 +81,8 @@ struct Desktop {
     prefs: Profile,
     background: Background,
     downloads: engines::Downloads,
+    frames: std::collections::VecDeque<Box<video::Picker>>,
+    files:history::Manager,
     #[cfg(windows)]
     updates: updates::Updates,
     home: bool,
@@ -282,6 +289,8 @@ impl Desktop {
             prefs: Profile::default(),
             background: Background::default(),
             downloads: engines::Downloads::default(),
+            frames:Default::default(),
+            files:Default::default(),
             #[cfg(windows)]
             updates: Default::default(),
             home: inputs.is_empty(),
@@ -415,6 +424,7 @@ impl Desktop {
             let mut done = None;
             loop {
                 match rx.try_recv() {
+                    Ok(Update::Frames(req)) => self.frames.push_back(req),
                     Ok(Update::Need(req)) => self.downloads.requests.push_back(req),
                     Ok(Update::Item(item)) => {
                         self.history.insert(0, item.clone());
@@ -612,6 +622,8 @@ impl Desktop {
             "Release to add".into()
         } else if self.busy() {
             "Converting…".into()
+        } else if let Some(target)=hover && !self.queue.is_empty(){
+            quick::action(&self.queue,target).to_owned()
         } else {
             match self.queue.len() {
                 0 => "Drop files here".into(),
@@ -705,7 +717,9 @@ impl Desktop {
     fn draw(&mut self, ctx: &Context) {
         self.poll_downloads();
         self.poll(ctx);
-        self.advance_requests();
+        self.poll_files(ctx);
+        if !matches!(self.modal,Some(Dialog::Frames|Dialog::Delete)) {self.advance_requests();}
+        self.poll_frames(ctx);
         #[cfg(windows)]
         self.poll_updates(ctx);
         #[cfg(windows)]
@@ -750,6 +764,9 @@ impl Desktop {
         }
         let titles = self.choices(incoming);
         let available = self.choices(&[]);
+        if !self.queue.is_empty() && !self.busy() && !available.contains(&self.settings.target.as_str()) {
+            self.select(available.first().copied().unwrap_or("zip"));
+        }
         let mut hot = None;
         CentralPanel::default()
             .frame(Frame::NONE.fill(t.bg))
@@ -810,3 +827,6 @@ impl Desktop {
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(windows,test))]
+mod capture;

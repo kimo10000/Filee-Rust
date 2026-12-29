@@ -174,7 +174,7 @@ fn background_notices_persist_settings_and_history_without_opening_home() {
         }),
         Notice::Gesture(false),
         Notice::Item(Outcome {
-        receipts:vec![],
+            receipts: vec![],
             source: dir.path().join("a.png"),
             state: "done".into(),
             outputs: vec![dir.path().join("a.jpg")],

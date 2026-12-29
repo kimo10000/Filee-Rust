@@ -152,19 +152,19 @@ struct Options {
     #[arg(long,group="frames",conflicts_with_all=["start","end"])]
     frame_at: Option<f64>,
     /// Extract every video frame
-    #[arg(long,group="frames")]
+    #[arg(long, group = "frames")]
     all_frames: bool,
     /// Sample the video at a time interval in seconds
-    #[arg(long,group="frames")]
+    #[arg(long, group = "frames")]
     every_seconds: Option<f64>,
     /// Save one frame in each group of N frames
-    #[arg(long,group="frames")]
+    #[arg(long, group = "frames")]
     every_frames: Option<u32>,
     /// First second of the range to extract, inclusive
-    #[arg(long,requires="frames")]
+    #[arg(long, requires = "frames")]
     start: Option<f64>,
     /// End of the range in seconds, exclusive
-    #[arg(long,requires="frames")]
+    #[arg(long, requires = "frames")]
     end: Option<f64>,
     /// PDF selection, e.g. "1-3,8" or "1-8 odd reverse"
     #[arg(long)]
@@ -230,14 +230,30 @@ impl Options {
         cfg.dpi = self.dpi.unwrap_or(cfg.dpi);
         cfg.jobs = self.jobs;
         use rile::frames::{Mode, Options};
-        cfg.frames = if self.frame_at.is_some() || self.all_frames || self.every_seconds.is_some() || self.every_frames.is_some() {
+        cfg.frames = if self.frame_at.is_some()
+            || self.all_frames
+            || self.every_seconds.is_some()
+            || self.every_frames.is_some()
+        {
             Some(Options {
-                mode: if self.frame_at.is_some(){Mode::Single} else if self.all_frames { Mode::All } else if self.every_seconds.is_some(){Mode::Seconds} else {Mode::Stride},
+                mode: if self.frame_at.is_some() {
+                    Mode::Single
+                } else if self.all_frames {
+                    Mode::All
+                } else if self.every_seconds.is_some() {
+                    Mode::Seconds
+                } else {
+                    Mode::Stride
+                },
                 start: self.frame_at.or(self.start).unwrap_or_default(),
-                end:self.end, seconds:self.every_seconds.unwrap_or(1.),stride:self.every_frames.unwrap_or(1),
+                end: self.end,
+                seconds: self.every_seconds.unwrap_or(1.),
+                stride: self.every_frames.unwrap_or(1),
                 ..Default::default()
             })
-        } else { None };
+        } else {
+            None
+        };
         cfg.check()?;
         let flag = cfg.cancel.clone();
         ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))?;

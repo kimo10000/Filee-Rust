@@ -1,6 +1,5 @@
 //! Local conversion API shared by Rile's command line and desktop views.
 mod archive;
-pub mod receipt;
 pub mod batch;
 pub mod catalog;
 #[cfg(feature = "desktop")]
@@ -14,6 +13,7 @@ mod pdf;
 mod pdf_text;
 mod picture;
 pub mod profile;
+pub mod receipt;
 mod table;
 pub mod watch;
 
@@ -136,7 +136,9 @@ impl Settings {
             !self.merge || self.target == "pdf",
             "Merging requires a PDF target"
         );
-        if let Some(frames) = &self.frames { frames.validate(&self.target)?; }
+        if let Some(frames) = &self.frames {
+            frames.validate(&self.target)?;
+        }
         ensure!((1..=16).contains(&self.jobs), "Worker count must be 1–16");
         Ok(())
     }
@@ -287,7 +289,7 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
         return pdf::assemble(inputs, work, s, e);
     }
     match route {
-        Route::Frames => return frames::extract(src,work,s,e),
+        Route::Frames => return frames::extract(src, work, s, e),
         Route::Archive => archive::convert(inputs, &dst, work, s)?,
         Route::Image => picture::convert(src, &dst, s)?,
         Route::Svg => picture::svg_container(src, &dst, to)?,
@@ -295,7 +297,10 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
         Route::Table => table::convert(src, &dst, s)?,
         Route::PdfText => {
             let text = pdf::read_text(src, work, s, e)?;
-            ensure!(!text.trim().is_empty(),"No readable PDF text. Render pages and use OCR for scanned documents.");
+            ensure!(
+                !text.trim().is_empty(),
+                "No readable PDF text. Render pages and use OCR for scanned documents."
+            );
             document::write_text(&text, &dst, s)?
         }
         Route::ViaPng => {

@@ -20,7 +20,7 @@ pub struct Outcome {
     pub source: PathBuf,
     pub state: String,
     pub outputs: Vec<PathBuf>,
-    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<Option<crate::receipt::Receipt>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -30,7 +30,8 @@ impl Outcome {
         Self {
             source: src.to_owned(),
             state: if cancelled { "cancelled" } else { "failed" }.into(),
-            outputs: vec![], receipts: vec![],
+            outputs: vec![],
+            receipts: vec![],
             error: Some(format!("{err:#}")),
         }
     }
@@ -184,12 +185,24 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     let mut result = Outcome {
         source: src.to_owned(),
         state: "skipped".into(),
-        outputs: vec![], receipts: vec![],
+        outputs: vec![],
+        receipts: vec![],
         error: None,
     };
-    let sequence = s.frames.as_ref().is_some_and(|o| o.mode!=crate::frames::Mode::Single) && catalog::category(&detect(src))=="video";
-    let extension = if s.zip { "zip" } else if sequence { "extract" } else { &s.target };
-    if s.conflict == Conflict::Skip && !sequence
+    let sequence = s
+        .frames
+        .as_ref()
+        .is_some_and(|o| o.mode != crate::frames::Mode::Single)
+        && catalog::category(&detect(src)) == "video";
+    let extension = if s.zip {
+        "zip"
+    } else if sequence {
+        "extract"
+    } else {
+        &s.target
+    };
+    if s.conflict == Conflict::Skip
+        && !sequence
         && s.split_every.is_none()
         && s.split_parts.is_none()
         && !matches!(
@@ -208,14 +221,26 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
         .prefix(".rile-")
         .tempdir_in(&folder)?;
     let mut products = crate::convert(inputs, scratch.path(), s, e)?;
-    for (_,path) in &products {
-        let meta=path.symlink_metadata()?;
-        ensure!((meta.is_file() && meta.len()>0) || (meta.is_dir() && path.read_dir()?.next().transpose()?.is_some()),"Converter produced an empty output");
+    for (_, path) in &products {
+        let meta = path.symlink_metadata()?;
+        ensure!(
+            (meta.is_file() && meta.len() > 0)
+                || (meta.is_dir() && path.read_dir()?.next().transpose()?.is_some()),
+            "Converter produced an empty output"
+        );
     }
     if s.zip && !products.is_empty() {
         let package = scratch.path().join("results.zip");
         if sequence {
-            crate::archive::convert(&[products[0].1.clone()],&package,scratch.path(),&Settings{target:"zip".into(), ..s.clone()})?;
+            crate::archive::convert(
+                &[products[0].1.clone()],
+                &package,
+                scratch.path(),
+                &Settings {
+                    target: "zip".into(),
+                    ..s.clone()
+                },
+            )?;
         } else {
             crate::archive::wrap(&package, &base, &products, s)?;
         }
@@ -225,20 +250,31 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
     s.active()?;
     // Record identity in the private staging folder. A replacement at the
     // destination after publication can never acquire the original receipt.
-    for (_,path) in &products {
+    for (_, path) in &products {
         if s.keep_dates && path.is_file() {
-            fs::OpenOptions::new().write(true).open(path)?.set_modified(src.metadata()?.modified()?)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .open(path)?
+                .set_modified(src.metadata()?.modified()?)?;
         }
     }
-    let mut receipts=products.iter().map(|(_,p)| if s.track_outputs {
-        crate::receipt::Receipt::record(p,s).ok()
-    } else {None}).collect::<Vec<_>>().into_iter();
+    let mut receipts = products
+        .iter()
+        .map(|(_, p)| {
+            if s.track_outputs {
+                crate::receipt::Receipt::record(p, s).ok()
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
     // Complete conversion before exposing any output. Reserving under this lock
     // also prevents two different sources with the same stem replacing each other.
     let mut names = names.lock().unwrap();
     for (suffix, temp) in products {
         s.active()?;
-        let receipt=receipts.next().flatten();
+        let receipt = receipts.next().flatten();
         let Some(dst) = names.choose(&folder, &format!("{base}{suffix}"), extension, s.conflict)?
         else {
             continue;
@@ -258,7 +294,9 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
             fs::rename(&temp, &dst)?;
         }
         names.protected.insert(key(&dst));
-        if s.track_outputs {result.receipts.push(receipt);}
+        if s.track_outputs {
+            result.receipts.push(receipt);
+        }
         result.outputs.push(dst);
     }
     if !result.outputs.is_empty() {
