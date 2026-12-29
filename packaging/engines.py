@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 import zipfile
 
 
@@ -62,14 +63,30 @@ SOURCES = {
 }
 
 
+CHECKSUMS = {
+    "ImageMagick-7.1.2-39.tar.gz": "963130f248a8282fc5caa3cb65b1dada8cd6092229b08976839a24c9ee5a5f74",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "ara.traineddata": "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+    "calibre-9.21.0.tar.xz": "758a730cb57dc8e4f3e0e0ab342e6cd8e11028fdb69d0c25a05181e1602acf33",
+    "eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "ffmpeg-9.1.tar.gz": "0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd",
+    "pandoc-3.15.tar.gz": "c41e209961b9efa4323996253178e2f649920c780539de7f4625db49c31cbb50",
+    "poppler-26.09.0.tar.xz": "8059eadb6805340768f138c465b57f8164c92b4a0773c37ef031ea6c0d987b2e",
+    "poppler-windows.tar.gz": "6dee4abc16b41f441a7d50219fc3092bc5696fc83041f8e44c15fe3e73502dbe",
+    "tesseract-5.5.6.tar.gz": "0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd",
+}
+
+
 def download(dest, url, expected=None):
+    if expected is None:
+        expected = CHECKSUMS[dest.name]
     print("Fetching", dest.name, flush=True)
     subprocess.run(["curl.exe", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
                     "--retry", "3", "--connect-timeout", "25", "--max-time", "360",
                     "-o", dest, url], check=True, timeout=800)
     with dest.open("rb") as stream:
         digest = file_digest(stream, "sha256").hexdigest()
-    if expected and digest != expected:
+    if digest != expected:
         raise ValueError(f"Hash mismatch for {dest.name}: {digest}")
     print(digest, dest.name, flush=True)
     return digest
@@ -131,6 +148,17 @@ def bundle(tmp, out):
             unpack(name, file, tmp / f"extract-{name}", engines / name)
         (sources / "SHA256SUMS").write_text(
             "".join(f"{job.result()}  {file}\n" for file, job in src.items()), encoding="utf-8")
+    # Put license texts in the application ZIP as well as the source archives.
+    licenses = engines / "licenses"
+    licenses.mkdir()
+    for archive, license_name in (("ffmpeg-9.1.tar.gz", "COPYING.GPLv3"),
+                                  ("poppler-26.09.0.tar.xz", "COPYING"),
+                                  ("ImageMagick-7.1.2-39.tar.gz", "LICENSE")):
+        with tarfile.open(sources / archive) as tar:
+            member = next(m for m in tar if m.isfile() and m.name.endswith("/" + license_name))
+            (licenses / (archive.split("-")[0] + "-" + license_name + ".txt")).write_bytes(
+                tar.extractfile(member).read())
+    shutil.copy2(engines / "tesseract/tessdata/LICENSE", licenses / "Apache-2.0.txt")
     # Reuse the app-local CRT distributed with the office/book suites. Do
     # not pull libraries from the runner's system directory or developer SDK.
     for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll",
@@ -145,10 +173,20 @@ def bundle(tmp, out):
     for name, (_, _, relative) in TOOLS.items():
         exe = engines / name / relative
         arg = {"ffmpeg": "-version", "poppler": "-v"}.get(name, "--version")
-        probe = subprocess.run([exe, arg], timeout=45, text=True, errors="replace",
+        args = [exe, arg]
+        if name == "libreoffice":
+            # The GUI launcher shows a dialog for --version on Windows.
+            sample = tmp / "sample.txt"
+            sample.write_text("Rile Office", encoding="utf-8")
+            args = [exe, f"-env:UserInstallation={(tmp / 'profile').as_uri()}",
+                    "--headless", "--norestore", "--nodefault", "--convert-to", "pdf",
+                    "--outdir", tmp, sample]
+        probe = subprocess.run(args, timeout=90, text=True, errors="replace",
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        print(name, probe.returncode, probe.stdout[:300], flush=True)
+        print(name, probe.returncode, probe.stdout[:600], flush=True)
         probe.check_returncode()
+        if name == "libreoffice" and not (tmp / "sample.pdf").read_bytes().startswith(b"%PDF"):
+            raise RuntimeError("No LibreOffice PDF")
     out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out / "engine-sources.zip", "w") as z:
         for file in sorted(sources.iterdir()):
@@ -160,5 +198,5 @@ def bundle(tmp, out):
 if __name__ == "__main__":
     if os.name != "nt":
         sys.exit("Use a Windows x64 build host with 7-Zip.")
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         bundle(Path(directory).resolve(), Path(sys.argv[1]).resolve())
