@@ -1,6 +1,7 @@
 """Build a single offline Inno Setup EXE from a private release staging tree."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +11,7 @@ import sys
 import tomllib
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE if (HERE / "Cargo.toml").is_file() else HERE.parent
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 NAME = f"Rile-{VERSION}-Windows-x64-Setup"
 OLD_ZIP_BYTES = 1_197_946_619
@@ -73,38 +74,79 @@ def trim(engines):
             mo.unlink()
 
 
-def build(folder, dist):
-    engines = folder / "engines"
-    if not (engines / "ENGINES.txt").is_file() or not (folder / "rile-desktop.exe").is_file():
-        raise RuntimeError("Missing staged desktop or conversion tools")
-    # The staging tree is disposable. Never run this against an installation.
-    if folder.parent != dist.parent or folder.name != "payload":
-        raise RuntimeError("Expected a private payload directory beside dist")
-    dist.mkdir(exist_ok=True)
-    before = footprint(folder)
+# Use Rile's engine identifiers for release URLs. Packs keep the original
+# engine folder as their only top-level directory.
+TOOLS = {"ffmpeg": "ffmpeg", "magick": "magick", "libreoffice": "libreoffice",
+         "pandoc": "pandoc", "calibre": "calibre", "pdftotext": "poppler",
+         "tesseract": "tesseract"}
+
+
+def sha256(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def stage_packs(engines, out):
+    """Create independent downloads. Only the index and notices enter Setup."""
     trim(engines)
+    catalog = out / "catalog"
+    payload = catalog / "payload"
+    metadata = payload / "engines"
+    metadata.mkdir(parents=True)
+    packs = out / "packs"
+    packs.mkdir()
+    shutil.copy2(HERE / "ENGINES.txt", metadata)
+    shutil.copytree(engines / "licenses", metadata / "licenses")
+    subprocess.run([engines / "magick/magick.exe", "-background", "none", "-density", "384",
+                    ROOT / "assets/rile.svg", "-define", "icon:auto-resize=256,128,64,48,32,24,16",
+                    payload / "rile.ico"], check=True)
+    if (payload / "rile.ico").read_bytes()[:4] != b"\x00\x00\x01\x00":
+        raise RuntimeError("Invalid Rile icon")
+    index = {}
+    cleanup = []
+    for key, folder in TOOLS.items():
+        archive = packs / f"Rile-{VERSION}-{key}-x64.7z"
+        # LZMA2 without executable filters works with the same bounded
+        # 7z reader used by Rile for ordinary archive conversions.
+        subprocess.run(["7z", "a", "-t7z", "-mx=5", "-m0=LZMA2", "-md=32m",
+                        "-ms=128m", "-mf=off", "-bso0", archive, folder],
+                       cwd=engines, check=True)
+        index[key] = dict(bytes=archive.stat().st_size, sha256=sha256(archive))
+        print("Pack", key, index[key], flush=True)
+        # Exact filenames only. Never recursively delete a folder that
+        # might contain unrelated files added by the user.
+        directory = engines / folder
+        content = sorted(directory.rglob("*"), key=lambda p: len(p.parts), reverse=True)
+        for path in [*content, directory]:
+            relative = str(path.relative_to(engines)).replace("{", "{{")
+            kind = "dirifempty" if path.is_dir() else "files"
+            cleanup.append(f'Type: {kind}; Name: "{{app}}\\engines\\{relative}"')
+    (metadata / "packs.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    (catalog / "cleanup.iss").write_text("\n".join(cleanup) + "\n", encoding="utf-8-sig")
+    print("All packs combined:", sum(pack["bytes"] for pack in index.values()), flush=True)
+
+
+def build(catalog, dist):
+    folder = catalog / "payload"
+    index = json.loads((folder / "engines/packs.json").read_text(encoding="utf-8"))
+    if set(index) != set(TOOLS) or any((folder / "engines" / d).exists() for d in TOOLS.values()):
+        raise RuntimeError("Setup must contain the complete index and no engine binaries")
+    dist.mkdir(exist_ok=True)
     for source in (ROOT / "LICENSE", ROOT / "THIRD-PARTY-NOTICES.txt",
                    ROOT / "assets/DejaVu-LICENSE.txt", HERE / "START-HERE.txt"):
         shutil.copy2(source, folder)
-    shutil.copy2(HERE / "ENGINES.txt", engines)
-    # Use the same vector mark as the desktop and tray in all shortcut sizes.
-    subprocess.run([engines / "magick/magick.exe", "-background", "none", "-density", "384",
-                    ROOT / "assets/rile.svg", "-define", "icon:auto-resize=256,128,64,48,32,24,16",
-                    folder / "rile.ico"], check=True)
-    if (folder / "rile.ico").read_bytes()[:4] != b"\x00\x00\x01\x00":
-        raise RuntimeError("Invalid Rile icon")
-    after = footprint(folder)
-    print(f"Payload before: {before:,} bytes. After: {after:,} bytes.", flush=True)
-    env = dict(os.environ, RILE_VERSION=VERSION, RILE_PAYLOAD=str(folder), RILE_DIST=str(dist))
+    for exe in ("rile-desktop.exe", "rile.exe"):
+        if not (folder / exe).is_file():
+            raise RuntimeError(f"Missing {exe}")
+    env = dict(os.environ, RILE_VERSION=VERSION, RILE_PAYLOAD=str(folder), RILE_DIST=str(dist),
+               RILE_CLEANUP=str(catalog / "cleanup.iss"))
     subprocess.run(["ISCC.exe", "/Q", HERE / "Rile.iss"], check=True, env=env)
     installer = dist / f"{NAME}.exe"
     size = installer.stat().st_size
     print(f"Installer: {size:,} bytes. Smaller by {1 - size / OLD_ZIP_BYTES:.1%}.", flush=True)
-    if size >= OLD_ZIP_BYTES or list(dist.glob("*.bin")):
-        raise RuntimeError("A smaller standalone installer is required")
-    with installer.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-    installer.with_suffix(".exe.sha256").write_bytes(f"{digest}  {installer.name}\n".encode())
+    if size > 50_000_000 or list(dist.glob("*.bin")):
+        raise RuntimeError("Expected one lightweight installer")
+    installer.with_suffix(".exe.sha256").write_bytes(f"{sha256(installer)}  {installer.name}\n".encode())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-name: Trimmed conversion suite
+name: Optional engine packs
 on: [push]
 permissions:
   contents: read
@@ -16,13 +16,29 @@ jobs:
           name: Rile-Windows-ZIP
           github-token: ${{ github.token }}
           run-id: 52507985635
-      - name: Exercise document and e-book round trips on a trimmed installation
+      - name: Build and verify packs and the core installer
         run: |
           $name = "Rile-0.4.0-Windows-x64-Tray"
           if ((Get-FileHash "$name.zip").Hash -ne '041bd02c80ec0234511c5b3e71457eee0b976628f25c36f65ad39df0899362a8') { throw "Wrong package" }
           7z x -bso0 "$name.zip"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Move-Item $name payload
-          python -c "from pathlib import Path; import sys; sys.path.insert(0,'packaging'); from build_setup import trim; trim(Path('payload/engines'))"
+          python -c "from pathlib import Path; import sys; sys.path.insert(0,'packaging'); from build_setup import stage_packs; stage_packs(Path('payload/engines').resolve(),Path('out').resolve())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python packaging/check_windows.py payload
+          Copy-Item payload/rile*.exe out/catalog/payload/
+          python packaging/build_setup.py out/catalog dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:RUNNER_TEMP 'Rile test تحويل'
+          $installer = (Get-ChildItem dist/*.exe).FullName
+          $p = Start-Process -Wait -PassThru $installer -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $dest + '"')
+          if ($p.ExitCode) { throw "Installation failed" }
+          if (!(Test-Path "$dest/engines/packs.json")) { throw "Missing manifest" }
+          foreach ($f in Get-ChildItem out/packs/*.7z) {
+            & "$dest/rile.exe" convert $f.FullName --to extract -o "$dest/test"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Move-Item "$dest/test/$($f.BaseName)/*" "$dest/engines"
+          }
+          python packaging/check_windows.py "$dest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process -Wait -PassThru "$dest/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          if ($p.ExitCode -or (Test-Path "$dest/rile.exe") -or (Test-Path "$dest/engines/ffmpeg/bin/ffmpeg.exe")) { throw "Uninstall failed" }

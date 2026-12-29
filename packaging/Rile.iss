@@ -22,14 +22,14 @@ MinVersion=10.0
 OutputDir={#OutDir}
 OutputBaseFilename=Rile-{#RileVersion}-Windows-x64-Setup
 VersionInfoVersion={#RileVersion}.0
-VersionInfoDescription=Rile offline installer
+VersionInfoDescription=Rile for Windows
 SetupIconFile={#Payload}\rile.ico
 UninstallDisplayIcon={app}\rile.ico
 UninstallDisplayName=Rile
 WizardStyle=modern
-Compression=lzma2/ultra64
+Compression=lzma2/max
 LZMAUseSeparateProcess=yes
-LZMADictionarySize=131072
+LZMADictionarySize=65536
 LZMANumBlockThreads=2
 SolidCompression=yes
 DiskSpanning=no
@@ -38,6 +38,9 @@ RestartApplications=no
 ChangesEnvironment=no
 SetupLogging=no
 
+[Dirs]
+Name: "{app}\engines"; Flags: setntfscompression
+
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs sortfilesbyextension sortfilesbyname setntfscompression uninsremovereadonly
 
@@ -45,7 +48,10 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 Name: "{userprograms}\Rile"; Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; IconFilename: "{app}\rile.ico"; Comment: "Convert files offline with Rile"
 
 [Run]
-Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; Description: "Open Rile"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rile-desktop.exe"; Parameters: "--engines"; Description: "Open Rile and choose optional engines"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+#include GetEnv("RILE_CLEANUP")
 
 [Code]
 const
