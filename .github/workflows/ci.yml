@@ -1,47 +1,34 @@
-name: Check installer shortcut
+name: Verify the Windows installer
 on: [push]
 permissions:
   contents: read
   actions: read
 jobs:
-  shortcut:
-    runs-on: windows-latest
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Rile-windows-latest
-          path: portable
+          name: Rile-Setup
           github-token: ${{ github.token }}
-          run-id: 52507985635
-      - name: Test Inno Setup with a small fixture and Unicode folder
-        run: |
-          $env:RILE_PAYLOAD = "$pwd\payload"
-          $env:RILE_VERSION = '0.4.1'
-          $env:RILE_CLEANUP = "$pwd\cleanup.iss"
-          $env:RILE_DIST = "$pwd\dist"
-          New-Item -ItemType Directory payload, payload/engines, dist
-          Copy-Item portable/rile*.exe payload
-          Add-Type -AssemblyName System.Drawing
-          $icon = [System.Drawing.SystemIcons]::Application
-          $stream = [System.IO.File]::Create("$pwd\payload\rile.ico")
-          $icon.Save($stream)
-          $stream.Dispose()
-          Set-Content cleanup.iss 'Type: dirifempty; Name: "{app}\engines\fixture"'
-          ISCC.exe /Q packaging/Rile.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $dest = Join-Path $env:RUNNER_TEMP 'Rile test 789\Rile installed تحويل'
-          $p = Start-Process -Wait -PassThru (Get-ChildItem dist/*.exe).FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $dest + '"')
-          if ($p.ExitCode) { throw "Installation failed" }
-          $target = "$dest\rile-desktop.exe"
-          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rile.lnk"
-          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-          Write-Output "Expected = $target. Shortcut target = $($s.TargetPath) [$($s.Arguments)]"
-          $shell = New-Object -ComObject Shell.Application
-          $item = $shell.NameSpace((Split-Path $link)).ParseName('Rile.lnk').GetLink
-          Write-Output "Shell API = $($item.Path) [$($item.Arguments)]"
-          if (($item.Path -ne $target) -or ($item.Arguments -ne '--home')) {throw "Incorrect shortcut"}
-          $p = Start-Process -Wait -PassThru "$dest/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-          if ($p.ExitCode -or (Test-Path "$dest/rile.exe")) { throw "Uninstall failed" }
+          run-id: 52514942060
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-tray-test
+          github-token: ${{ github.token }}
+          run-id: 52514942060
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rile-engine-packs
+          path: packs
+          github-token: ${{ github.token }}
+          run-id: 52514942060
+      - run: python packaging/verify_setup.py

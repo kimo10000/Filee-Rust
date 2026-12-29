@@ -2,11 +2,13 @@
 
 import ctypes
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import winreg
 
@@ -48,7 +50,71 @@ def sizes(folder):
     print(f"Installed bytes: {logical:,}. Storage reported by Windows: {stored:,}.", flush=True)
 
 
-def check_install(work):
+def check_engines(dest, work, live):
+    cli = dest / "rile.exe"
+    folder = dest / "engines"
+    index = json.loads((folder / "packs.json").read_text(encoding="utf-8"))
+    ids = ["tesseract", "pdftotext", "pandoc", "magick", "ffmpeg", "calibre", "libreoffice"]
+    require(set(index) == set(ids), "Unexpected engine list")
+    system = Path(os.environ["SystemRoot"])
+    env = dict(os.environ, PATH=os.pathsep.join(map(str, [system / "System32", system])),
+               APPDATA=str(work), LOCALAPPDATA=str(work))
+
+    def run(*args, check=True):
+        p = subprocess.run([cli, *args], env=env, cwd=work, capture_output=True, timeout=600)
+        if check and p.returncode:
+            raise RuntimeError(p.stderr.decode("utf-8", "replace"))
+        return p
+
+    def verify(expected):
+        engines = json.loads(run("engines", "--json").stdout)["engines"]
+        require({e["id"] for e in engines} == set(ids), "Incomplete engine report")
+        for item in engines:
+            installed = item["id"] in expected
+            require(item["installed"] == installed and item["bundled"] == installed,
+                    f"Unexpected engine status: {item}")
+            if installed:
+                require(Path(item["path"]).resolve().is_relative_to(folder.resolve()),
+                        "Engine escaped the installation")
+        require(not list(folder.glob(".rile-*")), "Staging directory remains")
+
+    verify([])
+    require(not any(folder.rglob("*.exe")), "Found an unrequested engine")
+    sample = work / "core.txt"
+    sample.write_text("Built-in conversion", encoding="utf-8")
+    run("convert", sample, "--to", "pdf")
+    require(sample.with_suffix(".pdf").read_bytes().startswith(b"%PDF"), "Core conversion failed")
+    verify([])
+    print("Built-in conversion passed with zero engines.", flush=True)
+    if not live:
+        bad = work / "wrong.7z"
+        with bad.open("wb") as stream:
+            stream.truncate(index["tesseract"]["bytes"])
+        result = run("install-engine", "tesseract", "--from", bad, check=False)
+        require(result.returncode and b"Verification failed" in result.stderr,
+                "Installer did not reject a same-size corrupted pack")
+        verify([])
+        print("Invalid pack rejected without leaving any files.", flush=True)
+    for n, key in enumerate(ids):
+        if live:
+            for attempt in range(3):
+                result = run("install-engine", key, check=False)
+                if not result.returncode:
+                    break
+                print(result.stderr.decode("utf-8", "replace"), flush=True)
+                verify(ids[:n])
+                if attempt == 2:
+                    raise RuntimeError(f"Cannot download {key}")
+                time.sleep(10)
+        else:
+            pack = ROOT / "packs" / f"Rile-{VERSION}-{key}-x64.7z"
+            run("install-engine", key, "--from", pack)
+        verify(ids[:n + 1])
+        print(f"Verified {'public download' if live else 'offline pack'}: {key}", flush=True)
+    sizes(dest)
+
+
+def check_install(work, live):
     dest = work / "Rile installed تحويل"
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Rile.lnk"
     require(registration() is None and not shortcut.exists(), "Expected a clean Windows account")
@@ -71,25 +137,36 @@ def check_install(work):
     require(uninstaller.is_file() and uninstaller.parent.resolve() == dest.resolve(),
             "Incorrect uninstall command")
     require(shortcut.is_file() and (dest / "rile.ico").is_file(), "Missing shortcut or icon")
-    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                    "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:RILE_LINK);"
-                    "if ($s.TargetPath -ne $env:RILE_TARGET -or $s.Arguments -ne '--home') {exit 1}"],
-                   env=dict(os.environ, RILE_LINK=str(shortcut), RILE_TARGET=str(app)), check=True)
+    # Shell links expand 8.3 aliases such as RUNNER~1. Compare the actual
+    # Windows file identity, including when the two Unicode paths differ.
+    link = json.loads(subprocess.check_output([
+        "pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "$shell = New-Object -ComObject Shell.Application;"
+        "$s = $shell.NameSpace((Split-Path $env:RILE_LINK)).ParseName('Rile.lnk').GetLink;"
+        "@{target=$s.Path; arguments=$s.Arguments} | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii"
+    ], env=dict(os.environ, RILE_LINK=str(shortcut)), timeout=45))
+    print(f"Shortcut: {link} for {app}", flush=True)
+    require(Path(link["target"]).samefile(app) and link["arguments"] == "--home",
+            "Incorrect shortcut target or arguments")
     sizes(dest)
     version = subprocess.check_output([dest / "rile.exe", "--version"], timeout=30)
     require(VERSION.encode() in version, f"Wrong CLI version {version!r}")
     subprocess.run([ROOT / "tray-test.exe", "--nocapture"], check=True, timeout=90,
                    env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
+    check_engines(dest, work, live)
     subprocess.run([sys.executable, ROOT / "packaging/check_windows.py", dest], check=True,
                    timeout=900)
     # Uninstall must leave unrelated files alone, including files added after setup.
     unrelated = dest / "personal-test.txt"
     unrelated.write_text("keep", encoding="utf-8")
+    custom = dest / "engines/ffmpeg/personal-test.txt"
+    custom.write_text("keep", encoding="utf-8")
     subprocess.run([uninstaller, *QUIET], check=True, timeout=420)
     require(not app.exists() and not (dest / "rile.exe").exists(), "Installed binaries remain")
     require(not any((dest / "engines").rglob("*.exe")), "Engine executables remain")
     require(not shortcut.exists() and registration() is None, "Shortcut or registry entry remains")
-    require(unrelated.read_text(encoding="utf-8") == "keep", "Unrelated file changed")
+    require(all(p.read_text(encoding="utf-8") == "keep" for p in (unrelated, custom)),
+            "Unrelated file changed")
     print("EXE installation, shortcut, tray, conversions and uninstall passed.", flush=True)
 
 
@@ -99,4 +176,4 @@ if __name__ == "__main__":
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("GITHUB_ACTIONS") == "true", "Use a disposable Actions runner")
     with tempfile.TemporaryDirectory(prefix="Rile test ", ignore_cleanup_errors=True) as scratch:
-        check_install(Path(scratch))
+        check_install(Path(scratch), "--live" in sys.argv)
