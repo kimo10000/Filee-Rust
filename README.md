@@ -1,8 +1,42 @@
 # Filee-Rust
 
-Filee-Rust converts files locally from a cursor donut, the desktop batch editor, or the command line. This independent Rust port follows the drag-and-drop workflow of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without the original .NET application. Version 0.2.4 has no upload service, telemetry or automatic engine downloads.
+Filee converts files locally from the Windows system tray, the batch editor, or the command line. Hold **Ctrl** while dragging a file and release over a format to convert it. Release in the center of the wheel to cancel without opening Home.
 
-![Filee Home and its drop zone](assets/home.png)
+**[Download for Windows x64](https://github.com/kimo10000/Filee-Rust/releases/download/v0.2.4/Filee-Rust-0.2.4-Windows-x64-Tray.zip)** · **[Video demo (18 seconds, MP4)](https://raw.githubusercontent.com/kimo10000/Filee-Rust/main/assets/demo/filee-demo.mp4)** · [Screenshots](#screenshots) · [CLI examples](#cli-examples)
+
+<a href="https://raw.githubusercontent.com/kimo10000/Filee-Rust/main/assets/demo/filee-demo.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo/tray.png">
+    <img src="assets/demo/tray-preview.gif" width="960" alt="Animated demo of Filee converting Lagoon.png to WebP, then canceling another drag in the center of the wheel. Open the full video.">
+  </picture>
+</a>
+
+Filee-Rust is an independent Rust port of [KnifeLemon/Filee](https://github.com/KnifeLemon/Filee). It runs without .NET. Version 0.2.4 has no upload service, telemetry or automatic engine downloads.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/home.png"><img src="assets/home.png" alt="Home with tray controls, a drop zone and four recent conversions"></a>
+      <br><strong>Home</strong> · Open recent results
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/desktop.png"><img src="assets/desktop.png" alt="Batch editor with three PNGs queued for WebP conversion at 85% quality"></a>
+      <br><strong>Batch list</strong> · Set the format and quality
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/picker.png"><img src="assets/picker.png" alt="Home format wheel with WebP highlighted on the first page"></a>
+      <br><strong>Format wheel</strong> · Convert a PNG to WebP
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/demo/crop.png"><img src="assets/demo/crop.png" alt="Crop editor showing the lagoon image, a grid and preset aspect ratios"></a>
+      <br><strong>Crop</strong> · Choose the area to keep
+    </td>
+  </tr>
+</table>
 
 ## Start Filee
 
@@ -26,8 +60,6 @@ Filee-Rust converts files locally from a cursor donut, the desktop batch editor,
 3. The result is saved beside the original by default. On Windows, the popup shows progress and completion. Only a drop on a visible format starts a conversion. To cancel after hovering over a format, move back to **Cancel** in the center and release.
 4. To use the same workflow inside the app, drop files on **Home** or click the drop zone to browse. Click a format to convert. Click the center to open **Batch list**. Press **Esc** to dismiss the picker.
 
-![Choosing an output on the Home donut](assets/picker.png)
-
 ## Batch jobs and settings
 
 - **Batch list** queues files for editing. Use the row arrows to change order. Select PDF with multiple files to merge them. Use **Crop** on a single supported image to draw a crop or choose a centered ratio. **Options** sets image size, rotation, grayscale, PDF range, split size or part count, DPI, output ZIP and file conflicts. Choose **Save to**, then **Convert files** or Ctrl+Enter (Cmd+Enter on macOS).
@@ -37,8 +69,6 @@ Filee-Rust converts files locally from a cursor donut, the desktop batch editor,
 - **Watch folders** automatically converts new or changed files after they settle for two seconds. Each watch writes into its own `converted` subfolder and resumes when Filee starts. It leaves the original files in place.
 - **Recent conversions** displays thumbnails for supported images. Open the result or reveal its folder. **History** includes errors and individual page outputs.
 - Filee saves preferences, watch rules and up to 60 recent jobs locally in `Filee-Rust/settings.json` under the system configuration folder (`%APPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`, or `~/Library/Application Support`).
-
-![Batch editor with three inputs](assets/desktop.png)
 
 ## CLI examples
 
