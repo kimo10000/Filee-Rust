@@ -20,18 +20,16 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - name: Prepare an isolated copy of the engine panel
         run: |
-          cargo +stable test --locked --lib --no-run
+          $messages = cargo +stable test --locked --lib --no-run --message-format=json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item catalog/payload/engines target/debug/deps/engines -Recurse
+          $tests = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.target.name -eq 'rile' -and $_.executable -and $_.profile.test }
+          if (@($tests).Count -ne 1) { throw "Missing engine panel test executable" }
+          Copy-Item -LiteralPath $tests.executable -Destination catalog/payload/engine-test.exe
+          if (!(Test-Path 'catalog/payload/engines/packs.json')) { throw "Missing installer index" }
       - name: Test the release link and the ImageMagick button on a minimum-size dark window
         env:
           RILE_LIVE_UI_TEST: 0.4.1
         run: |
-          $url = 'https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-magick-x64.7z'
-          for ($i=0; $i -lt 24; $i++) {
-            curl.exe --silent --fail --head --location --max-time 25 -o NUL $url
-            if ($LASTEXITCODE -eq 0) { break }
-            Start-Sleep -Seconds 15
-          }
+          & ./catalog/payload/engine-test.exe release_click_optional_engine --nocapture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo +stable test --locked --lib release_click_optional_engine -- --nocapture
