@@ -3,7 +3,65 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  update-archived-releases:
+    if: >-
+      github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event.head_commit.message == 'Update Rile release names for v0.2.3 and v0.2.4'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Match the archived releases to the Rile name without rebuilding them
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          update_release() {
+            local version=$1 release=$2 zip_id=$3 sum_id=$4 sha=$5
+            local old="Filee-Rust-$version-Windows-x64-Tray.zip"
+            local new="Rile-$version-Windows-x64-Tray.zip"
+            gh api "$api/$release" > before.json
+            jq -e --arg tag "v$version" --arg old "$old" --arg new "$new" \
+              --argjson zip "$zip_id" --argjson sum "$sum_id" --arg sha "sha256:$sha" '
+                .tag_name == $tag and (.immutable != true) and
+                any(.assets[]; .id == $zip and (.name == $old or .name == $new) and .digest == $sha) and
+                all(.assets[]; .id != $sum or .name == ($old+".sha256"))
+              ' before.json
+            printf '%s  %s\n' "$sha" "$old" > old.sha256
+            printf '%s  %s\n' "$sha" "$new" > "$new.sha256"
+            if ! jq -e --arg name "$new.sha256" 'any(.assets[]; .name == $name)' before.json >/dev/null; then
+              gh release upload "v$version" "$new.sha256" --repo "$GITHUB_REPOSITORY"
+            fi
+            gh api "$api/$release" | jq -e --arg name "$new.sha256" \
+              --arg hash "sha256:$(sha256sum "$new.sha256" | cut -d' ' -f1)" \
+              'any(.assets[]; .name == $name and .digest == $hash)'
+            gh api --method PATCH "$api/assets/$zip_id" -f name="$new" \
+              | jq -e --arg name "$new" --arg hash "sha256:$sha" '.name == $name and .digest == $hash'
+            if jq -e --argjson sum "$sum_id" 'any(.assets[]; .id == $sum)' before.json >/dev/null; then
+              # Retire the old filename only after both replacement names and hashes match.
+              jq -e --argjson sum "$sum_id" --arg hash "sha256:$(sha256sum old.sha256 | cut -d' ' -f1)" \
+                'any(.assets[]; .id == $sum and .digest == $hash)' before.json
+              gh api --method DELETE "$api/assets/$sum_id"
+            fi
+            jq -r '.body' before.json | sed \
+              -e "1cRile $version for the Windows system tray" \
+              -e 's/ from its tray menu or General > Quit Filee\./ from its tray menu./' \
+              -e 's/Extract the ZIP, then open filee-desktop.exe normally./Extract the ZIP and run the only executable in the folder./' \
+              -e 's/Filee-Rust/Rile/g' -e 's/Filee/Rile/g' > notes.txt
+            if ! grep -q "original branding" notes.txt; then
+              printf '\nThis archived build retains its original branding inside the ZIP.\n' >> notes.txt
+            fi
+            gh api --method PATCH "$api/$release" -f name="Rile v$version for the Windows tray" \
+              -F body=@notes.txt -f make_latest=false --jq '.html_url'
+          }
+          update_release 0.2.3 501189003 959730719 959730725 09ab032477a8e9233b5076dbf797ffb4fc7c99407766eeeea46f8223d28cff53
+          update_release 0.2.4 501468575 960860040 960860039 9741843e324a17f3c56f59616d709c80178a8990aaa2d23fb71ada4ffbe2faf0
+
   build:
+    if: github.event.head_commit.message != 'Update Rile release names for v0.2.3 and v0.2.4'
     strategy:
       fail-fast: false
       matrix:
