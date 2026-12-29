@@ -7,6 +7,7 @@ use std::{
 
 pub(super) enum Notice {
     Need(engines::Request),
+    Frames(Box<video::Picker>),
     Item(Outcome),
     Problem(String),
     Stopped(PathBuf),
@@ -110,6 +111,10 @@ impl Desktop {
             };
             match event {
                 Notice::Open(quit) => return Ok(!quit),
+                Notice::Frames(req) => {
+                    self.frames.push_back(req);
+                    return Ok(true);
+                }
                 Notice::Need(req) => {
                     self.downloads.requests.push_back(req);
                     return Ok(true);
@@ -183,6 +188,7 @@ impl Desktop {
         let mut s = self.prefs.quick(&rule.target);
         // Keep output under this rule's root to avoid cross-watcher feedback.
         s.output = None;
+        s.track_outputs = true;
         self.background
             .running
             .insert(rule.folder.clone(), s.cancel.clone());
@@ -195,7 +201,7 @@ impl Desktop {
                 move_originals: false,
                 settle: Duration::from_secs(2),
             };
-            let run = watch::run_with_prompt(
+            let run = watch::run_configured(
                 &w,
                 &s,
                 &engines,
@@ -212,6 +218,18 @@ impl Desktop {
                     }
                     engines::ask(&[path.to_owned()], settings, tools, |req| {
                         let _ = tx.send(Notice::Need(req));
+                        if let Some(ctx) = wake.get() {
+                            ctx.request_repaint();
+                        }
+                    })
+                    .ok()
+                },
+                |path, settings, tools| {
+                    let mut pending = settings.clone();
+                    pending.cancel = Arc::default();
+                    video::configure_job(&[path.to_owned()], &pending, tools, |mut req| {
+                        req.watch = Some(settings.cancel.clone());
+                        let _ = tx.send(Notice::Frames(req));
                         if let Some(ctx) = wake.get() {
                             ctx.request_repaint();
                         }
@@ -244,6 +262,14 @@ impl Desktop {
     fn handle_notice(&mut self, event: Notice, _view: Option<&Context>) -> bool {
         let mut changed = false;
         match event {
+            Notice::Frames(req) => {
+                self.frames.push_back(req);
+                if let Some(ctx) = _view {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+            }
             Notice::Need(req) => {
                 self.downloads.requests.push_back(req);
                 if let Some(ctx) = _view {

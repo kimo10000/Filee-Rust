@@ -285,11 +285,42 @@ impl Engines {
                 sources.iter().all(|src| match route(src, to, self) {
                     Ok(_) => true,
                     Err(id) => downloads && PORTABLE.iter().any(|(key, _)| *key == id),
-                }) && (!sources.iter().all(|src| src == to) || *to == "pdf")
+                }) && (!sources.iter().all(|src| src == to)
+                    || *to == "pdf"
+                    || matches!(
+                        *to,
+                        "mp3"
+                            | "m4a"
+                            | "aac"
+                            | "m4r"
+                            | "ogg"
+                            | "opus"
+                            | "mp4"
+                            | "mkv"
+                            | "webm"
+                            | "mov"
+                            | "m4v"
+                    ))
             })
             .collect::<Vec<_>>();
         if let Some(s) = sources.first() {
             let kind = category(s);
+            let popular: &[&str] = match kind {
+                "video" => &[
+                    "mp4", "webm", "mkv", "mp3", "gif", "png", "jpg", "webp", "wav", "mov", "srt",
+                ],
+                "audio" => &["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma"],
+                "data" | "spreadsheet" => {
+                    &["xlsx", "csv", "json", "tsv", "jsonl", "ods", "pdf", "html"]
+                }
+                "pdf" => &["docx", "txt", "png", "jpg", "pdf", "webp", "html", "md"],
+                "text" | "document" => &[
+                    "pdf", "docx", "txt", "md", "odt", "html", "rtf", "epub", "pptx",
+                ],
+                "ebook" => &["epub", "pdf", "mobi", "azw3", "txt", "docx", "fb2"],
+                "archive" => &["extract", "zip", "7z", "rar", "tar.gz", "tar", "gz"],
+                _ => &[],
+            };
             out.sort_by_key(|t| {
                 if *t == "extract" {
                     0
@@ -303,6 +334,7 @@ impl Engines {
                     2
                 }
             });
+            out.sort_by_key(|t| popular.iter().position(|k| k == t).unwrap_or(usize::MAX));
         }
         out
     }
@@ -328,6 +360,7 @@ pub enum Route {
     Document,
     Archive,
     Media,
+    Frames,
     Magick,
     Office,
     Pandoc,
@@ -346,6 +379,31 @@ pub fn native_image(s: &str) -> bool {
 pub fn table(s: &str) -> bool {
     TABLES.contains(&s) || SHEETS.contains(&s)
 }
+pub fn frame_target(t: &str) -> bool {
+    matches!(t, "png" | "jpg" | "webp")
+}
+
+/// The label names the operation as well as the target extension.
+pub fn action(s: &str, t: &str) -> &'static str {
+    let kind = category(s);
+    match t {
+        "extract" => "Extract files",
+        _ if PACK.contains(&t) && ARCHIVES.contains(&s) && s != t => "Repack",
+        _ if PACK.contains(&t) || t == "gz" => "Compress",
+        "txt" if kind == "image" => "OCR text",
+        "txt" if kind == "pdf" => "Extract text",
+        "gif" if kind == "video" => "Animate",
+        _ if kind == "video" && frame_target(t) => "Extract frames",
+        _ if kind == "video" && AUDIO.contains(&t) => "Extract audio",
+        _ if kind == "video" && SUB.contains(&t) => "Subtitles",
+        _ if !matches!(kind, "image" | "video") && PIXELS.contains(&t) => "Render pages",
+        _ if s == t && kind == "pdf" => "Edit PDF",
+        _ if s == t && matches!(kind, "audio" | "video") => "Compress",
+        _ if s == t => "Re-encode",
+        _ => "Convert",
+    }
+}
+
 pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
     use Route::*;
     let engine = |name: &str, r: Route| if e.has(name) { Ok(r) } else { Err(name.into()) };
@@ -449,7 +507,10 @@ pub fn route(s: &str, t: &str, e: &Engines) -> Result<Route, String> {
     }
     let video = VIDEO.contains(&s) || VIDEO_READ.contains(&s);
     let audio = AUDIO.contains(&s) || AUDIO_READ.contains(&s);
-    if (video || s == "gif") && (VIDEO.contains(&t) || ["gif", "jpg", "png", "webp"].contains(&t))
+    if video && frame_target(t) {
+        return engine("ffmpeg", Frames);
+    }
+    if (video || s == "gif") && (VIDEO.contains(&t) || t == "gif")
         || (video || audio) && AUDIO.contains(&t)
         || (video || SUB.contains(&s)) && ["srt", "vtt", "ass", "lrc"].contains(&t)
     {
@@ -495,4 +556,39 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn every_offered_target_has_a_route() {
+    let empty = Engines::default();
+    let ready = Engines(
+        ENGINES
+            .iter()
+            .map(|(name, _)| (*name, PathBuf::from(name)))
+            .collect(),
+    );
+    let mut covered = std::collections::HashSet::new();
+    for kind in formats() {
+        let one = [kind.to_owned()];
+        let offered = empty.selectable(&one, true);
+        for target in TARGETS {
+            let route = route(kind, target, &ready);
+            if offered.contains(target) {
+                assert!(route.is_ok(), "{kind} -> {target}");
+                covered.insert(*target);
+            }
+            if kind != *target && route.is_ok() {
+                assert!(offered.contains(target), "{kind} -> {target}");
+            }
+            if category(kind) == "video" && PIXELS.contains(target) && *target != "gif" {
+                assert_eq!(route.ok(), frame_target(target).then_some(Route::Frames));
+            }
+        }
+    }
+    for target in TARGETS {
+        assert!(covered.contains(target), "{target}");
+    }
+    let mixed = ready.choices(&["mp4".into(), "mp3".into()]);
+    assert!(mixed.contains(&"wav") && !mixed.contains(&"gif") && !mixed.contains(&"jpg"));
 }

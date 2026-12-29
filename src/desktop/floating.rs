@@ -239,10 +239,18 @@ impl Desktop {
                 &painter,
                 o + vec2(0., 14.),
                 Align2::CENTER_CENTER,
-                format!(
-                    "Tab   {} / {}",
-                    f.trigger.page + 1,
-                    options.len().div_ceil(8)
+                choice.map_or_else(
+                    || {
+                        format!(
+                            "Tab   {} / {}",
+                            f.trigger.page + 1,
+                            options.len().div_ceil(8)
+                        )
+                    },
+                    |target| {
+                        quick::action(if files.is_empty() { &f.hovered } else { &files }, target)
+                            .to_owned()
+                    },
                 ),
                 12.,
                 t.sub,
@@ -259,6 +267,7 @@ impl Desktop {
                     for message in rx {
                         let event = match message {
                             Update::Need(req) => Notice::Need(req),
+                            Update::Frames(req) => Notice::Frames(req),
                             Update::Item(o) => Notice::Item(o),
                             Update::Done(Err(e)) => Notice::Problem(e),
                             Update::Done(Ok(())) => break,

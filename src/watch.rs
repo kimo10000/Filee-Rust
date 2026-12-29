@@ -82,6 +82,19 @@ pub fn run_with_prompt(
     event: impl Fn(&Outcome),
     prompt: impl Fn(&Path, &Settings, &Engines) -> Option<Engines>,
 ) -> Result<()> {
+    run_configured(w, s, engines, started, event, prompt, |_, s, _| {
+        Some(s.clone())
+    })
+}
+pub(crate) fn run_configured(
+    w: &Watch,
+    s: &Settings,
+    engines: &Engines,
+    started: impl Fn(&Path),
+    event: impl Fn(&Outcome),
+    prompt: impl Fn(&Path, &Settings, &Engines) -> Option<Engines>,
+    configure: impl Fn(&Path, &Settings, &Engines) -> Option<Settings>,
+) -> Result<()> {
     s.check()?;
     ensure!(!s.merge, "Watch converts one file at a time");
     let root = w.folder.canonicalize()?;
@@ -177,6 +190,20 @@ pub fn run_with_prompt(
                     output: Some(out),
                     ..s.clone()
                 };
+                let options =
+                    if catalog::frame_target(&s.target) && catalog::category(&from) == "video" {
+                        let Some(configured) = configure(p, &options, engines) else {
+                            current.insert(p.to_owned(), (now, None));
+                            continue;
+                        };
+                        if stamp(p) != Some(now) || !ready(p) {
+                            current.insert(p.to_owned(), (now, Some(Instant::now())));
+                            continue;
+                        }
+                        configured
+                    } else {
+                        options
+                    };
                 let mut result =
                     batch::run(&[p.to_owned()], &options, engines, |_, _| {})?.remove(0);
                 if w.move_originals

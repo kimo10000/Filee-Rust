@@ -6,12 +6,14 @@ pub mod catalog;
 pub mod desktop;
 mod document;
 mod external;
+pub mod frames;
 #[cfg(feature = "desktop")]
 pub mod packs;
 mod pdf;
 mod pdf_text;
 mod picture;
 pub mod profile;
+pub mod receipt;
 mod table;
 pub mod watch;
 
@@ -57,6 +59,10 @@ pub struct Settings {
     pub keep_dates: bool,
     #[serde(skip)]
     pub cancel: Arc<AtomicBool>,
+    #[serde(skip)]
+    pub frames: Option<frames::Options>,
+    #[serde(skip)]
+    pub track_outputs: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -79,6 +85,8 @@ impl Default for Settings {
             jobs: 2,
             keep_dates: false,
             cancel: Arc::new(AtomicBool::new(false)),
+            frames: None,
+            track_outputs: false,
         }
     }
 }
@@ -128,6 +136,9 @@ impl Settings {
             !self.merge || self.target == "pdf",
             "Merging requires a PDF target"
         );
+        if let Some(frames) = &self.frames {
+            frames.validate(&self.target)?;
+        }
         ensure!((1..=16).contains(&self.jobs), "Worker count must be 1–16");
         Ok(())
     }
@@ -278,6 +289,7 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
         return pdf::assemble(inputs, work, s, e);
     }
     match route {
+        Route::Frames => return frames::extract(src, work, s, e),
         Route::Archive => archive::convert(inputs, &dst, work, s)?,
         Route::Image => picture::convert(src, &dst, s)?,
         Route::Svg => picture::svg_container(src, &dst, to)?,
@@ -285,6 +297,10 @@ fn convert(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> Result
         Route::Table => table::convert(src, &dst, s)?,
         Route::PdfText => {
             let text = pdf::read_text(src, work, s, e)?;
+            ensure!(
+                !text.trim().is_empty(),
+                "No readable PDF text. Render pages and use OCR for scanned documents."
+            );
             document::write_text(&text, &dst, s)?
         }
         Route::ViaPng => {

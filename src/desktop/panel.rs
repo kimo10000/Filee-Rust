@@ -304,7 +304,11 @@ impl Desktop {
             &p,
             pos2(x + w - 49., to.center().y),
             Align2::RIGHT_CENTER,
-            format!("{} formats", choices.len()),
+            if self.queue.is_empty() {
+                format!("{} formats", choices.len())
+            } else {
+                quick::action(&self.queue, target).to_string()
+            },
             12.,
             t.sub,
             false,
@@ -592,7 +596,12 @@ impl Desktop {
                 blend(t.sub, t.accent, 0.4),
             )
         } else {
-            ("Convert files", "convert", t.accent, t.on_accent())
+            let action = match quick::action(&self.queue, target) {
+                "Extract frames" => "Choose frames…",
+                "Convert" => "Convert files",
+                action => action,
+            };
+            (action, "convert", t.accent, t.on_accent())
         };
         if !empty {
             if button(ui, "go", run, text, icon, bg, fg)

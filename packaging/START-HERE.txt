@@ -1,6 +1,6 @@
-Rile 0.4.3 for Windows x64
+Rile 0.4.4 for Windows x64
 
-1. Quit any older copy from the tray. Run Rile-0.4.3-Windows-x64-Full.exe.
+1. Quit any older copy from the tray. Run Rile-0.4.4-Windows-x64-Setup.exe.
    Setup installs the desktop app and command line for your account.
    The installer is unsigned.
 2. Drop a file on Home and choose a format. If a tool is missing,
@@ -9,6 +9,17 @@ Rile 0.4.3 for Windows x64
 3. Open Engines to see installed tools or choose more. Built-in
    conversions and installed tools work offline.
 
+Video frames
+Choose JPG, PNG or WebP on a video. Preview one frame, save every
+frame or sample at intervals. Check the estimated count and size.
+A sequence goes into a new folder. Cancel discards unfinished work.
+
+Managing results
+Use the trash icon next to a result, or select outputs in History.
+Check the list before moving them to the Recycle Bin. Rile keeps the
+originals and skips changed or unverified results. Remove from history
+and Clear history leave all files on disk.
+
 Updating Rile
 Choose Check for updates in Home or click the tray notification. Finish
 pending work, then choose Update & restart. Rile shows the download
@@ -16,16 +27,16 @@ size before you approve it. It uses a smaller update when available for
 your exact version and keeps installed engines, settings and history.
 For automatic check preferences, open Settings, General, Rile updates.
 
-From v0.4.2, the update button downloads only changes for v0.4.3.
-For a manual upgrade from v0.4.2, quit Rile and run the incremental
-update ending in -Setup.exe. New users, older versions and repairs use
--Full.exe. Use the same folder without uninstalling to keep your tools.
+From v0.4.3, the update button downloads only changes for v0.4.4.
+For a manual upgrade from v0.4.3, quit Rile and run the incremental
+update ending in -From-0.4.3.exe. New users, older versions and repairs
+use -Setup.exe. Use the same folder without uninstalling to keep your tools.
 
 For an offline computer, download the packs you need from
-https://github.com/kimo10000/Rile/releases/tag/v0.4.3
+https://github.com/kimo10000/Rile/releases/tag/v0.4.4
 Copy the .7z files to that computer, then open Engines, choose Install
 from file and select one pack at a time. Leave the files compressed.
-The v0.4.1 engine files also work in v0.4.3.
+The v0.4.1 engine files also work in v0.4.4.
 
 Click the tray icon to open Home. Closing Home normally keeps Rile in
 the tray. Hold Ctrl while dragging a file in Explorer. Release over a

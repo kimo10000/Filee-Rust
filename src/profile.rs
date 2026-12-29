@@ -91,6 +91,8 @@ pub fn reusable(s: &Settings) -> Settings {
         split_every: None,
         split_parts: None,
         crop: None,
+        frames: None,
+        track_outputs: false,
         ..s.clone()
     }
 }
@@ -144,6 +146,7 @@ impl Profile {
         data.history.truncate(if self.remember { 60 } else { 0 });
         for item in &mut data.history {
             item.outputs.truncate(100);
+            item.receipts.truncate(item.outputs.len());
         }
         data.defaults = reusable(&data.defaults);
         serde_json::to_writer_pretty(&mut tmp, &data)?;

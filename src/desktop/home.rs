@@ -256,13 +256,20 @@ impl Desktop {
             );
             return;
         }
+        let rows = self
+            .history
+            .iter()
+            .enumerate()
+            .flat_map(|(index, row)| (0..row.outputs.len().max(1)).map(move |part| (index, part)))
+            .collect::<Vec<_>>();
         ScrollArea::vertical().id_salt("home-history").show_rows(
             &mut child,
             64.,
-            self.history.len(),
+            rows.len(),
             |ui, range| {
                 for idx in range {
-                    let row = &self.history[idx];
+                    let (index, part) = rows[idx];
+                    let row = &self.history[index];
                     let (r, _) = ui
                         .allocate_exact_size(vec2(ui.available_width() - 10., 60.), Sense::hover());
                     let p = ui.painter();
@@ -273,14 +280,21 @@ impl Desktop {
                         Stroke::new(1_f32, t.line),
                         StrokeKind::Inside,
                     );
-                    let dest = row.outputs.first();
+                    let dest = row.outputs.get(part);
+                    let id = row.receipts.get(part).and_then(Option::as_ref);
+                    let state = dest.map(|p| self.files.state(p, id));
+                    let valid =
+                        matches!(state, Some(history::State::Ready | history::State::Legacy));
                     let path = dest.unwrap_or(&row.source);
                     let icon =
                         Rect::from_center_size(pos2(r.left() + 32., r.center().y), vec2(40., 40.));
                     let kind = detect(path);
                     let color = t.tint(tone(&kind));
                     p.rect_filled(icon, 8., blend(t.panel, color, 0.12));
-                    if let Some(texture) = dest.and_then(|p| self.thumbs.get(ui.ctx(), p)) {
+                    if let Some(texture) = dest
+                        .filter(|_| valid)
+                        .and_then(|p| self.thumbs.get(ui.ctx(), p))
+                    {
                         let size = texture.size_vec2();
                         let thumb =
                             Rect::from_center_size(icon.center(), size * (40. / size.max_elem()));
@@ -293,7 +307,7 @@ impl Desktop {
                     } else {
                         glyph(p, icon.center(), 23., catalog::category(&kind), color)
                     }
-                    let width = ((r.width() - 260.) / 9.) as usize;
+                    let width = ((r.width() - 290.) / 9.) as usize;
                     let point = pos2(r.left() + 66., r.center().y);
                     label(
                         p,
@@ -308,9 +322,17 @@ impl Desktop {
                         e.clone()
                     } else if dest.is_none() {
                         row.state.clone()
+                    } else if let Some(s) = state
+                        && !valid
+                    {
+                        s.hint().to_owned()
+                    } else if let Some(id) = id
+                        && path.is_dir()
+                    {
+                        format!("{} files   ·   {:.2} MB", id.files, id.bytes as f64 / 1e6)
                     } else {
                         format!(
-                            "{}   →   {}     ·     {} saved",
+                            "{} to {}     ·     {} saved",
                             detect(&row.source).to_uppercase(),
                             kind.to_uppercase(),
                             row.outputs.len()
@@ -325,11 +347,41 @@ impl Desktop {
                         if row.failed() { RED } else { t.sub },
                         false,
                     );
-                    if let Some(path) = dest {
+                    if let Some(path) = dest.filter(|_| valid) {
+                        if let Some(id) = id {
+                            if button(
+                                ui,
+                                ("disk-delete", idx),
+                                box_at(r.right() - 53., r.center().y - 16., 38., 32.),
+                                "",
+                                "trash",
+                                blend(t.panel, RED, 0.1),
+                                RED,
+                            )
+                            .on_hover_text(if path.is_dir() {
+                                "Delete output set from disk"
+                            } else {
+                                "Delete file from disk"
+                            })
+                            .clicked()
+                            {
+                                self.files.pending = vec![(path.clone(), id.clone())];
+                                self.files.from_history = false;
+                                self.modal = Some(Dialog::Delete);
+                            }
+                        } else {
+                            glyph(p, pos2(r.right() - 34., r.center().y), 17., "trash", t.sub);
+                            ui.interact(
+                                box_at(r.right() - 53., r.center().y - 16., 38., 32.),
+                                ui.id().with(("unverified", idx)),
+                                Sense::hover(),
+                            )
+                            .on_hover_text(history::State::Legacy.hint());
+                        }
                         if button(
                             ui,
                             ("open", idx),
-                            box_at(r.right() - 158., r.center().y - 16., 78., 32.),
+                            box_at(r.right() - 186., r.center().y - 16., 73., 32.),
                             "Open",
                             "",
                             t.field,
@@ -343,7 +395,7 @@ impl Desktop {
                         if button(
                             ui,
                             ("reveal", idx),
-                            box_at(r.right() - 63., r.center().y - 16., 46., 32.),
+                            box_at(r.right() - 105., r.center().y - 16., 43., 32.),
                             "",
                             "folder",
                             t.field,
@@ -429,8 +481,8 @@ impl Desktop {
             &p,
             center + vec2(0., 5.),
             Align2::CENTER_CENTER,
-            if hit.is_some() {
-                "Click to convert"
+            if let Some(key) = hit {
+                quick::action(&self.queue, key)
             } else {
                 "Batch options"
             },
@@ -640,19 +692,16 @@ impl Desktop {
                 if !self.history.is_empty()
                     && button(
                         ui,
-                        "clear-history",
-                        box_at(right - 72., header - 16., 72., 32.),
-                        "Clear",
+                        "manage-history",
+                        box_at(right - 110., header - 16., 110., 32.),
+                        "Manage",
                         "",
                         Color32::TRANSPARENT,
                         t.sub,
                     )
                     .clicked()
                 {
-                    self.history.clear();
-                    self.thumbs = Default::default();
-                    self.status.clear();
-                    self.save_profile();
+                    self.modal = Some(Dialog::History);
                 }
                 let bottom = r.bottom() - 48.;
                 self.recents(

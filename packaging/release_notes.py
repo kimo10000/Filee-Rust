@@ -59,6 +59,14 @@ Download one EXE. For manual installation, quit Rile from the tray and run the m
 
 ### What changed
 
+- **Extract video frames.** Pick PNG, JPG or WebP to preview a timestamp, export a range or save one image every few seconds or frames. Check the estimated size and frame count before starting.
+- **Manage outputs.** Recycle one result from Home or select several in History. Rile verifies outputs before recycling them. Older records without a file identity support history removal only.
+- **Choose a conversion.** The wheel prioritizes relevant formats, labels extraction, compression and OCR, and limits mixed batches to compatible targets.
+
+[See the new controls and screenshots](https://github.com/kimo10000/Rile#new-in-v044)
+
+### Updating from v{BASE_VERSION}
+
 - This update contains changes to {len(report['changed'])} app files. Rile uses your installed files to rebuild the new versions, checks them before replacing anything and leaves unchanged files alone.
 - If the installed files no longer match, the patch stops. Use the full installer to repair the app without uninstalling.
 - For future updates, Rile shows the savings when a smaller patch matches your version. If there is no matching patch, you see the full download size before deciding.
