@@ -59,11 +59,11 @@ Download one EXE. For manual installation, quit Rile from the tray and run the m
 
 ### What changed
 
-- **Extract video frames.** Pick PNG, JPG or WebP to preview a timestamp, export a range or save one image every few seconds or frames. Check the estimated size and frame count before starting.
-- **Manage outputs.** Recycle one result from Home or select several in History. Rile verifies outputs before recycling them. Older records without a file identity support history removal only.
-- **Choose a conversion.** The wheel prioritizes relevant formats, labels extraction, compression and OCR, and limits mixed batches to compatible targets.
+- **The progress circle closes as soon as the last result is ready.** The circle disappears before Rile updates History.
+- **Quick conversions skip the circle.** After 300 ms, a single conversion shows “Converting” and the target format. Batches show the completed count.
+- **Esc hides progress while the conversion continues.** During a drag, Esc still cancels the drop. Open Home or History to find the result.
 
-[See the new controls and screenshots](https://github.com/kimo10000/Rile#new-in-v044)
+[Using Ctrl + drag](https://github.com/kimo10000/Rile#drop-a-file-on-a-format) · [Screenshots](https://github.com/kimo10000/Rile#screenshots)
 
 ### Updating from v{BASE_VERSION}
 

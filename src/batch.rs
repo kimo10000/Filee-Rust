@@ -89,11 +89,15 @@ pub fn expand(args: &[PathBuf], recursive: bool, s: &Settings) -> Result<Vec<Pat
     }
     Ok(out)
 }
-fn groups(paths: &[PathBuf], s: &Settings) -> Vec<Vec<PathBuf>> {
+pub(crate) fn job_count(paths: &[PathBuf], s: &Settings) -> usize {
     if s.merge || PACK.contains(&s.target.as_str()) {
-        if paths.is_empty() {
-            return vec![];
-        }
+        paths.len().min(1)
+    } else {
+        paths.len()
+    }
+}
+fn groups(paths: &[PathBuf], s: &Settings) -> Vec<Vec<PathBuf>> {
+    if job_count(paths, s) == 1 {
         return vec![paths.to_vec()];
     }
     paths.iter().map(|p| vec![p.to_owned()]).collect()

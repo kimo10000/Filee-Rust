@@ -539,7 +539,11 @@ impl Desktop {
             }
         } else {
             let msg = if self.busy() {
-                format!("{} completed", self.results.len())
+                match self.job_count {
+                    0 => "Preparing…".to_owned(),
+                    1 => "Converting…".to_owned(),
+                    n => format!("{} of {n} completed", self.results.len()),
+                }
             } else if crate::packs::enabled()
                 && !crate::packs::missing(&self.queue, target, &self.engines).is_empty()
             {

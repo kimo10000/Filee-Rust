@@ -219,6 +219,10 @@ def check_install(work, live, upgrade):
         print(f"Upgraded {BASE_VERSION} to {VERSION}. All {len(before)} engine files unchanged.", flush=True)
     else:
         check_engines(dest, work, live)
+    # Exercise the actual Windows drop target with the installed FFmpeg.
+    subprocess.run([ROOT / "engine-test.exe", "hosted_mp3_progress_closes_on_publication",
+                    "--nocapture"], check=True, timeout=120,
+                   env=dict(os.environ, RILE_TEST_FFMPEG=str(dest / "engines/ffmpeg/bin/ffmpeg.exe")))
     subprocess.run([sys.executable, ROOT / "packaging/check_windows.py", dest], check=True,
                    timeout=900)
     # Uninstall must leave unrelated files alone, including files added after setup.

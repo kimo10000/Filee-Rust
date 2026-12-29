@@ -328,7 +328,10 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
                         }
                     }
                 }
-                _ if completed.get() => drop(sender.take()),
+                _ if completed.get() => {
+                    assert_eq!(IsWindowVisible(hwnd), 0, "finished job left a popup");
+                    drop(sender.take());
+                }
                 _ => {}
             }
         }
@@ -339,4 +342,142 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
     assert!(file.with_extension("jpg").is_file());
     assert_eq!(std::fs::read_dir(dir.path())?.count(), 2);
     Ok(())
+}
+
+// Exercise a real MP3 conversion on a disposable Windows test runner. Use
+// Shell data with simulated pointer samples, leaving the system mouse alone.
+#[test]
+fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
+    use std::cell::Cell;
+    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
+    use windows_core::HSTRING;
+
+    let Some(ffmpeg) = std::env::var_os("RILE_TEST_FFMPEG") else {
+        return Ok(());
+    };
+    assert_eq!(std::env::var("RUNNER_ENVIRONMENT")?, "github-hosted");
+    let _exclusive = INPUT_TEST.lock().unwrap();
+    let temp = tempfile::tempdir()?;
+    let wav = temp.path().join("tone.wav");
+    let mp3 = wav.with_extension("mp3");
+    let mut engines = Engines::default();
+    engines.0.insert("ffmpeg", ffmpeg.into());
+    let mut synth = crate::external::command("ffmpeg", &engines)?;
+    synth
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=180",
+            "-ac",
+            "2",
+        ])
+        .arg(&wav);
+    crate::external::run(synth, &Settings::default())?;
+    let (tx, rx) = mpsc::channel();
+    let prefs = Profile {
+        check_updates: false,
+        ..Default::default()
+    };
+    assert!(tx.send((prefs, engines.clone())).is_ok());
+    let mut sender = Some(tx);
+    let window = Cell::new(null_mut());
+    let finished = Cell::new(None::<Instant>);
+    let notify = |notice| match notice {
+        Notice::Item(out) => {
+            assert!(!out.failed(), "{out:?}");
+            assert!(mp3.is_file() && wav.is_file());
+            // SAFETY: the tray owns this HWND for the duration of the callback.
+            assert_eq!(
+                unsafe { IsWindowVisible(window.get()) },
+                0,
+                "progress visible during history delivery"
+            );
+            assert!(finished.replace(Some(Instant::now())).is_none());
+        }
+        Notice::Problem(error) | Notice::AgentStopped(error) => panic!("{error}"),
+        Notice::Open(_) | Notice::Need(_) => panic!("unexpected interaction"),
+        _ => {}
+    };
+    let deadline = Instant::now() + Duration::from_secs(45);
+    let mut tick = 0;
+    let mut saw_progress = false;
+    let mut observer = None;
+    agent(rx, mpsc::channel().1, notify, |hwnd, target| {
+        assert!(Instant::now() < deadline, "MP3 drop timeout at step {tick}");
+        window.set(hwnd);
+        tick += 1;
+        let mut pointer = quick::Pointer::default();
+        // SAFETY: all drag calls are on the target's STA, using one temporary
+        // WAV and the bounds of the actual registered layered window.
+        unsafe {
+            match tick {
+                1 => {
+                    pointer.down = true;
+                    pointer.modifier = true;
+                    pointer.at = pos2(350., 300.);
+                    pointer.press = Some(pos2(245., 300.));
+                }
+                2 | 3 => {
+                    let mut rect = RECT::default();
+                    assert_ne!(GetWindowRect(hwnd, &mut rect), 0);
+                    let point = POINTL {
+                        x: (rect.left + rect.right) / 2,
+                        y: rect.top + (rect.bottom - rect.top) * 14 / 100,
+                    };
+                    pointer.at = pos2(point.x as f32, point.y as f32);
+                    let item: IShellItem =
+                        SHCreateItemFromParsingName(&HSTRING::from(wav.as_os_str()), None).unwrap();
+                    let data: IDataObject = item.BindToHandler(None, &BHID_DataObject).unwrap();
+                    let mut effect = DROPEFFECT_COPY;
+                    let keys = MODIFIERKEYS_FLAGS(0);
+                    if tick == 2 {
+                        pointer.down = true;
+                        target.DragEnter(&data, keys, point, &mut effect).unwrap();
+                    } else {
+                        let output = mp3.clone();
+                        let handle = hwnd as isize;
+                        observer = Some(thread::spawn(move || {
+                            while !output.is_file() {
+                                assert!(Instant::now() < deadline);
+                                thread::sleep(Duration::from_millis(2));
+                            }
+                            let published = Instant::now();
+                            while IsWindowVisible(handle as HWND) != 0 {
+                                assert!(Instant::now() < deadline);
+                                thread::sleep(Duration::from_millis(2));
+                            }
+                            published.elapsed()
+                        }));
+                        target.Drop(&data, keys, point, &mut effect).unwrap();
+                        assert_eq!(effect.0, DROPEFFECT_COPY.0);
+                    }
+                }
+                _ => {
+                    if let Some(end) = finished.get() {
+                        assert_eq!(IsWindowVisible(hwnd), 0, "progress reappeared");
+                        if end.elapsed() > Duration::from_millis(400) {
+                            drop(sender.take());
+                        }
+                    } else {
+                        saw_progress |= IsWindowVisible(hwnd) != 0;
+                    }
+                }
+            }
+        }
+        pointer
+    })?;
+    assert!(saw_progress && finished.get().is_some());
+    let delay = observer.unwrap().join().unwrap();
+    println!("MP3 output observed to popup hidden: {delay:?}");
+    assert!(delay < Duration::from_millis(500));
+    let mut decode = crate::external::command("ffmpeg", &engines)?;
+    decode
+        .args(["-nostdin", "-v", "error", "-xerror", "-i"])
+        .arg(&mp3)
+        .args(["-f", "null", "-"]);
+    crate::external::run(decode, &Settings::default())
 }
