@@ -27,12 +27,12 @@ A file converter for your Windows tray, with a batch editor and a command line.
 
 | | |
 | --- | --- |
-| 🎯 **Drag and drop wheel** | Hold Ctrl while dragging, then release on a format |
-| 📦 **Batch list** | Queue files, merge PDFs, crop and resize images |
-| 🎞️ **Video frames** | Save one frame, all of them, or one at an interval |
-| 👀 **Watch folders** | Convert new files automatically |
-| 🔒 **Local** | Your files stay on your device |
-| 🧩 **On-demand engines** | Rile shows the download size and asks first |
+|  **Drag and drop wheel** | Hold Ctrl while dragging, then release on a format |
+| **Batch list** | Queue files, merge PDFs, crop and resize images |
+| **Video frames** | Save one frame, all of them, or one at an interval |
+| **Watch folders** | Convert new files automatically |
+| **Local** | Your files stay on your device |
+| **On-demand engines** | Rile shows the download size and asks first |
 
 ## Formats
 
