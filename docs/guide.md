@@ -4,11 +4,12 @@
 
 ## Start Rile
 
-**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.7-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
+**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.8-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.8/Rile-0.4.8-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
 
 - Open Rile from the last page of Setup. [Built-in conversions](formats.md#built-in-conversions) work immediately offline. You can wait for a prompt or open **Engines** to add tools ahead of time.
 - Launch **Rile** from the **Start menu** to open Home. Its tray icon appears beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Running `rile-desktop.exe` directly without arguments starts quietly in the tray. The shortcut uses `--home` to open or restore the app.
 - To start in the tray at sign-in, enable **Settings → General → Start with Windows**. See [Check Windows startup](#check-windows-startup) to verify a launch or repair an old entry.
+- To open a batch, select one or more files in File Explorer, right-click and choose **Convert with Rile**. On Windows 11, open **Show more options** or press **Shift+F10**. The selected files appear in one batch list, even with Rile closed. Choose an output format and start the conversion when ready. The installer adds this command for your account and removes it on uninstall. Portable builds leave Explorer unchanged.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. For a drag without Ctrl, right-click the icon and choose **Show drop wheel**. The drop prompt waits for 20 seconds.
 - Once the file reaches Rile, release in the center, between formats or outside the wheel to cancel. The canceled drag cannot drop through to Explorer and create a copy. **Esc** also cancels. Ordinary Ctrl clicks and keyboard shortcuts still work. Turn off **Ctrl + drag** in the tray menu for native Explorer copy drags everywhere.
 - Right-click the icon for **Ctrl + drag**, **Open Home**, **Settings**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
@@ -79,13 +80,15 @@ Right-click the tray icon and choose **Settings**, or open **Settings** in the H
 
 ## Check Windows startup
 
+When upgrading in place, both the full installer and the smaller update check for the older tray command. If this copy already starts with Windows, Setup updates the command automatically so Rile can verify the next sign-in. You can leave **Fix** alone. Setup keeps startup off if it was off and respects Windows Startup apps. It skips unknown permissions, other copies and custom commands.
+
 Open **Settings → General** and click **Check now**. The panel shows when this copy of Rile started, how it was launched and the approximate Windows boot time. Checking leaves your startup settings unchanged.
 
 | Status | What it means |
 | --- | --- |
 | Off | Startup is optional. Select **Start with Windows** or **Fix** to enable it for your account. |
 | Another copy is registered · Startup opens Home | **Fix** points your startup entry to this copy and opens it quietly in the tray. |
-| Older startup entry | Rile still accepts the older tray command. **Fix** adds a sign-in argument so Rile can identify future launches. |
+| Older startup entry | If the older tray command remains after an update, **Fix** can add the sign-in argument manually. |
 | Disabled in Windows · Check Windows permission | **Fix** opens **Windows Startup apps**. Enable Rile there, then return and click **Check now**. |
 | Launcher missing | **Fix** opens the release page. Run the full installer over your current installation. |
 | Ready for sign-in | The entry is configured. The current session did not use the sign-in command. |
@@ -118,12 +121,12 @@ Rile checks GitHub for stable releases at startup and every six hours. Click the
 
 **Which file do I need?**
 
-| Current installation | How to install v0.4.7 |
+| Current installation | How to install v0.4.8 |
 | --- | --- |
-| v0.4.6 | Use the update button. For an offline upgrade, quit Rile and run the [incremental update](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-From-0.4.6.exe). |
-| v0.4.5 or earlier, a new PC, or a damaged installation | Quit any running copy and use the [full installer](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe). Install over an existing Setup installation to keep its engines. |
+| v0.4.7 | Use the update button. For an offline upgrade, quit Rile and run the [incremental update](https://github.com/kimo10000/Rile/releases/download/v0.4.8/Rile-0.4.8-Windows-x64-From-0.4.7.exe). |
+| v0.4.6 or earlier, a new PC, or a damaged installation | Quit any running copy and use the [full installer](https://github.com/kimo10000/Rile/releases/download/v0.4.8/Rile-0.4.8-Windows-x64-Setup.exe). Install over an existing Setup installation to keep its engines. |
 
-**Download only one EXE.** Choose the file ending in `-From-0.4.6.exe` for a matching v0.4.6 installation. The `-Setup.exe` file installs the complete app.
+**Download only one EXE.** Choose the file ending in `-From-0.4.7.exe` for a matching v0.4.7 installation. The `-Setup.exe` file installs the complete app.
 
 An incremental update skips identical files and sends binary differences for large changed files. Setup checks the original files and rebuilds the new files in a temporary folder. If their SHA-256 hashes do not match the release, the update stops before replacing anything. Use the full installer for repairs. Uninstalling first removes your installed engines.
 

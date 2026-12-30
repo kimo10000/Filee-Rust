@@ -152,8 +152,14 @@ fn upgrade_only_migrates_enabled_legacy_commands_once() -> Result<()> {
     let old = format!("\"{}\"", target.display());
     assert!(!upgrade()?);
     assert!(key.0.read()?.is_none());
-    for (state, allowed) in [(None, true), (Some(2), true), (Some(6), true),
-        (Some(3), false), (Some(7), false), (Some(55), false)] {
+    for (state, allowed) in [
+        (None, true),
+        (Some(2), true),
+        (Some(6), true),
+        (Some(3), false),
+        (Some(7), false),
+        (Some(55), false),
+    ] {
         if let Some(code) = state {
             let mut record = [0; 12];
             record[0] = code;
@@ -166,7 +172,11 @@ fn upgrade_only_migrates_enabled_legacy_commands_once() -> Result<()> {
         assert_eq!(entry.path, target);
         assert_eq!(
             entry.launch,
-            if allowed { Launch::SignIn } else { Launch::Tray }
+            if allowed {
+                Launch::SignIn
+            } else {
+                Launch::Tray
+            }
         );
         assert_eq!(win.0.approval(), approval);
         assert!(!upgrade()?);

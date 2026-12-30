@@ -13,7 +13,7 @@ A file converter for your Windows tray, with a batch editor and a command line.
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-b7410e)
 
-### [⬇ Download for Windows](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe)
+### [⬇ Download for Windows](https://github.com/kimo10000/Rile/releases/download/v0.4.8/Rile-0.4.8-Windows-x64-Setup.exe)
 
 [User guide](docs/guide.md) · [Formats](docs/formats.md) · [Command line](docs/cli.md) · [Build](docs/development.md) · [Changelog](CHANGELOG.md)
 
@@ -28,6 +28,7 @@ A file converter for your Windows tray, with a batch editor and a command line.
 | | |
 | --- | --- |
 |  **Drag and drop wheel** | Hold Ctrl while dragging, then release on a format |
+| **File Explorer** | Right-click selected files and choose **Convert with Rile** to open one batch |
 | **Batch list** | Queue files, merge PDFs, crop and resize images |
 | **Video frames** | Save one frame, all of them, or one at an interval |
 | **Watch folders** | Convert new files automatically |
@@ -40,11 +41,15 @@ A file converter for your Windows tray, with a batch editor and a command line.
 
 ## Quick start
 
-1. [Download the installer](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe) and run it. No administrator rights are needed. The installer is unsigned.
+1. [Download the installer](https://github.com/kimo10000/Rile/releases/download/v0.4.8/Rile-0.4.8-Windows-x64-Setup.exe) and run it. No administrator rights are needed. The installer is unsigned.
 2. Open **Rile** from the Start menu.
 3. Hold **Ctrl**, drag a file, and release over a format. The result is saved beside the original.
 
-From a terminal:
+For a batch, select files in Explorer and choose **Convert with Rile**. On Windows 11, right-click and choose **Show more options** first. Pick a format in Rile before converting.
+
+Upgrading from v0.4.7 keeps installed engines. Setup automatically updates an [older startup entry](docs/guide.md#check-windows-startup) if this copy already starts with Windows and Windows allows it.
+
+From a terminal
 
 ```sh
 rile convert photo.heic --to avif --quality 85

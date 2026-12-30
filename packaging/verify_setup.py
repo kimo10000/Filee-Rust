@@ -122,10 +122,99 @@ def snapshot(folder):
             and f.relative_to(folder).parts[0] != "licenses" and (s := f.stat())}
 
 
+RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+VERB = r"Software\Classes\*\shell\Rile.Convert"
+CLASS_ID = "{5D72D13F-719D-44C0-B2A2-B27D0C2D570C}"
+SERVER = rf"Software\Classes\CLSID\{CLASS_ID}"
+
+
+def check_explorer(folder=None):
+    def read(path, name=""):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            value, kind = winreg.QueryValueEx(key, name)
+            require(kind == winreg.REG_SZ, f"Unexpected Explorer value type in {path}")
+            return value
+
+    if folder is None:
+        for path in (VERB, SERVER):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path):
+                    raise RuntimeError(f"Unexpected Explorer registration at {path}")
+            except FileNotFoundError:
+                pass
+        return
+    require(read(VERB) == "Convert with Rile", "Wrong Explorer verb")
+    require(read(VERB, "MultiSelectModel") == "Player", "Expected one batch per selection")
+    require(read(VERB, "Icon") == f'"{folder / "rile.ico"}"', "Wrong Explorer icon")
+    require(read(VERB + r"\DropTarget", "CLSID") == CLASS_ID, "Wrong Explorer class")
+    require(read(SERVER + r"\LocalServer32") == legacy_command(folder) + " --explorer",
+            "Wrong Explorer launcher or arguments")
+    print("Per-user Explorer verb, icon and multi-file handler verified.", flush=True)
+
+
+def startup_value():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+            return winreg.QueryValueEx(key, "Rile")
+    except FileNotFoundError:
+        return None
+
+
+def legacy_command(folder):
+    return f'"{folder / "rile-desktop.exe"}"'
+
+
+def seed_legacy_startup(folder):
+    # Only the disposable hosted test account may exercise Setup's real
+    # per-user upgrade path. Never replace an existing startup command.
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("GITHUB_ACTIONS") == "true", "Use a disposable Actions runner")
+    require(startup_value() is None and (folder / "rile-desktop.exe").is_file(),
+            "Expected an installed launcher with startup off")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+        winreg.SetValueEx(key, "Rile", 0, winreg.REG_SZ, legacy_command(folder))
+
+
+def require_migration(folder):
+    expected = legacy_command(folder) + " --startup"
+    require(startup_value() == (expected, winreg.REG_SZ), "Startup command was not upgraded")
+    print("Enabled legacy startup migrated automatically before opening Home.", flush=True)
+
+
+def check_full_startup(work, setup):
+    """Exercise a manual full upgrade, including an account with startup off."""
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("GITHUB_ACTIONS") == "true", "Use a disposable Actions runner")
+    require(registration() is None and startup_value() is None, "Expected a clean test account")
+    check_explorer()
+    old = base_installer(work)
+    for enabled in [False, True]:
+        dest = work / f"Rile full upgrade {enabled} تحويل"
+        subprocess.run([old, *QUIET, f"/DIR={dest}"], timeout=240, check=True)
+        require(registration()["DisplayVersion"] == BASE_VERSION, "Wrong original version")
+        if enabled:
+            seed_legacy_startup(dest)
+        subprocess.run([setup, *QUIET, f"/DIR={dest}"], timeout=300, check=True)
+        require(registration()["DisplayVersion"] == VERSION, "Wrong upgrade version")
+        check_explorer(dest)
+        if enabled:
+            require_migration(dest)
+        else:
+            require(startup_value() is None, "Full upgrade turned startup on")
+            print("Full upgrade kept startup off.", flush=True)
+        uninstall = Path(registration()["UninstallString"].strip('"'))
+        require(uninstall.parent.resolve() == dest.resolve(), "Incorrect uninstall path")
+        subprocess.run([uninstall, *QUIET], timeout=240, check=True)
+        require(registration() is None and startup_value() is None, "Uninstall left a startup entry")
+        check_explorer()
+
+
 def check_startup(app, version):
     print(f"Checking Start with Windows for the installed v{version} launcher.", flush=True)
     if version == BASE_VERSION:
-        # The previous release starts in the tray without a sign-in argument.
+        # Check that the previous launcher can still start without arguments.
         subprocess.run([ROOT / "tray-test.exe", "--nocapture"], check=True, timeout=90,
                        env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
         return
@@ -145,7 +234,9 @@ def check_startup(app, version):
 def check_install(work, live, upgrade):
     dest = work / "Rile installed تحويل"
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Rile.lnk"
-    require(registration() is None and not shortcut.exists(), "Expected a clean Windows account")
+    require(registration() is None and not shortcut.exists() and startup_value() is None,
+            "Expected a clean Windows account")
+    check_explorer()
     report = json.loads((ROOT / "update-report.json").read_text(encoding="utf-8"))
     require(report["base"] == BASE_VERSION and report["version"] == VERSION,
             "Update report targets the wrong release")
@@ -161,6 +252,7 @@ def check_install(work, live, upgrade):
         subprocess.run([old, *QUIET, f"/DIR={dest}"], timeout=240, check=True)
         require(registration()["DisplayVersion"] == BASE_VERSION, "Wrong starting version")
         check_startup(dest / "rile-desktop.exe", BASE_VERSION)
+        seed_legacy_startup(dest)
         if not live:
             # An incompatible source must fail before the first replacement.
             victim = dest / "rile.exe"
@@ -176,7 +268,10 @@ def check_install(work, live, upgrade):
                         "The patch accepted a different base")
                 require(all(sha256(dest / name) == digest for name, digest in original.items()),
                         "A failed update replaced installed files")
-                print("Damaged base rejected before any files were replaced.", flush=True)
+                require(startup_value() == (legacy_command(dest), winreg.REG_SZ),
+                        "Failed upgrade changed the startup command")
+                check_explorer()
+                print("Damaged base rejected without changing files or startup.", flush=True)
             finally:
                 saved.replace(victim)
         check_engines(dest, work, live)
@@ -202,6 +297,12 @@ def check_install(work, live, upgrade):
         if log.is_file():
             print(log.read_text(encoding="utf-8", errors="replace")[-2400:])
         raise
+    check_explorer(dest)
+    if upgrade:
+        require_migration(dest)
+    else:
+        require(startup_value() is None, "Fresh install enabled startup")
+        print("Fresh install kept startup off.", flush=True)
     for name, expected in report["target"].items():
         require(sha256(dest / name) == expected, f"Wrong installed content: {name}")
     print(f"All {len(report['target'])} application files match the full build.", flush=True)
@@ -259,6 +360,8 @@ def check_install(work, live, upgrade):
     require(not app.exists() and not (dest / "rile.exe").exists(), "Installed binaries remain")
     require(not any((dest / "engines").rglob("*.exe")), "Engine executables remain")
     require(not shortcut.exists() and registration() is None, "Shortcut or registry entry remains")
+    require(startup_value() is None, "Uninstall left a startup entry")
+    check_explorer()
     require(all(p.read_text(encoding="utf-8") == "keep" for p in (unrelated, custom)),
             "Unrelated file changed")
     print("EXE installation, shortcut, tray, conversions and uninstall passed.", flush=True)
@@ -270,4 +373,6 @@ if __name__ == "__main__":
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("GITHUB_ACTIONS") == "true", "Use a disposable Actions runner")
     with tempfile.TemporaryDirectory(prefix="Rile test ", ignore_cleanup_errors=True) as scratch:
+        if "--upgrade" not in sys.argv:
+            check_full_startup(Path(scratch), SETUP)
         check_install(Path(scratch), "--live" in sys.argv, "--upgrade" in sys.argv)

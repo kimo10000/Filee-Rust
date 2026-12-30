@@ -73,12 +73,7 @@ impl IDropTarget_Impl for Selection_Impl {
         Ok(())
     }
 
-    fn DragOver(
-        &self,
-        _: MODIFIERKEYS_FLAGS,
-        _: &POINTL,
-        effect: *mut DROPEFFECT,
-    ) -> Result<()> {
+    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         gesture::accept(effect, true);
         Ok(())
     }

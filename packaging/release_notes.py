@@ -59,17 +59,11 @@ Download one EXE. For manual installation, quit Rile from the tray and run the m
 
 ### What changed
 
-Open **Settings → General → Startup and tray**.
+- **Convert with Rile** opens your File Explorer selection in one batch list. On Windows 11, choose **Show more options** first. Choose the output format before converting. Setup adds this command for your account and removes it on uninstall.
+- **Start with Windows** automatically upgrades the older tray command on in-place updates when this copy is already enabled. Setup respects your Windows startup setting and skips other copies, custom commands and unknown permissions.
+- **Verify the next sign-in.** Open **Settings → General** from the tray after you sign in. Look for **Startup command active**. Opening Rile manually can show **Ready for sign-in** instead.
 
-<img src="https://raw.githubusercontent.com/kimo10000/Rile/v{VERSION}/docs/images/startup.webp" width="515" alt="Another copy is registered. The Fix button switches startup to the current copy.">
-
-- **Check now** shows the launcher status, the Windows startup setting and how this session opened. Compare the approximate Windows boot time with the time Rile started.
-- **Fix** can enable a missing entry, switch from a moved or older copy, or restore a quiet tray launch. If Windows disabled Rile, Fix opens **Startup apps** for you to enable it. If the launcher is missing, Fix opens the full installer page.
-- **Verify the next sign-in.** After signing in, right-click Rile in the tray and open **Settings**. Look for **Startup command active**. A manual launch can show **Ready for sign-in** without confirming automatic startup.
-
-Startup remains optional. Upgrading leaves existing entries alone. Choose **Fix** on an older entry to turn on launch verification.
-
-[Using Ctrl + drag](https://github.com/kimo10000/Rile#drop-a-file-on-a-format) · [Screenshots](https://github.com/kimo10000/Rile#screenshots)
+[User guide](https://github.com/kimo10000/Rile/blob/v{VERSION}/docs/guide.md) · [Screenshots](https://github.com/kimo10000/Rile#screenshots)
 
 ### Updating from v{BASE_VERSION}
 

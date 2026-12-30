@@ -154,7 +154,10 @@ impl Key {
             return Ok(false);
         };
         if old.launch != Launch::Tray
-            || !old.path.as_os_str().eq_ignore_ascii_case(target.as_os_str())
+            || !old
+                .path
+                .as_os_str()
+                .eq_ignore_ascii_case(target.as_os_str())
             || !matches!(approval.approval(), Approval::Default | Approval::Enabled)
         {
             return Ok(false);
