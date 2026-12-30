@@ -178,7 +178,7 @@ fn shell_paths(object: &IDataObject) -> WinResult<Vec<PathBuf>> {
         Ok(paths)
     }
 }
-fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
+pub(super) fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
     let format = file_format();
     let mut paths = vec![];
     // SAFETY: OLE owns the incoming object. Request only CF_HDROP in an
@@ -216,7 +216,7 @@ fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
     }
     paths
 }
-fn accept(out: *mut DROPEFFECT, ok: bool) -> bool {
+pub(super) fn accept(out: *mut DROPEFFECT, ok: bool) -> bool {
     // SAFETY: supplied by OLE as an in/out parameter for this callback.
     if let Some(effect) = unsafe { out.as_mut() } {
         *effect = if ok && effect.0 & DROPEFFECT_COPY.0 != 0 {

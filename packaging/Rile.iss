@@ -36,6 +36,7 @@ DiskSpanning=no
 CloseApplications=yes
 RestartApplications=no
 ChangesEnvironment=no
+ChangesAssociations=yes
 SetupLogging=no
 
 [Dirs]
@@ -51,7 +52,19 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [Icons]
 Name: "{userprograms}\Rile"; Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; IconFilename: "{app}\rile.ico"; Comment: "Convert files offline with Rile"
 
+[Registry]
+; One local COM activation receives the entire file selection. Only the
+; installer owns this verb and class. Portable copies do not register them.
+Root: HKCU; Subkey: "Software\Classes\*\shell\Rile.Convert"; ValueType: string; ValueName: ""; ValueData: "Convert with Rile"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\Rile.Convert"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\rile.ico"""
+Root: HKCU; Subkey: "Software\Classes\*\shell\Rile.Convert"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKCU; Subkey: "Software\Classes\*\shell\Rile.Convert\DropTarget"; ValueType: string; ValueName: "CLSID"; ValueData: "{{5D72D13F-719D-44C0-B2A2-B27D0C2D570C}"
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{5D72D13F-719D-44C0-B2A2-B27D0C2D570C}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{5D72D13F-719D-44C0-B2A2-B27D0C2D570C}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\rile-desktop.exe"" --explorer"
+
 [Run]
+; This entry waits for the migration before either Home launch below.
+Filename: "{app}\rile-desktop.exe"; Parameters: "--migrate-startup"; WorkingDir: "{app}"; Check: MigrateStartup
 Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; Description: "Open Rile"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; Flags: nowait; Check: RestartAfterUpdate
 
@@ -61,6 +74,36 @@ Filename: "{app}\rile-desktop.exe"; Parameters: "--home"; WorkingDir: "{app}"; F
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  InstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Kimo10000.Rile_is1';
+
+var
+  HadLegacyStartup: Boolean;
+
+// Inspect the previous installation before Setup changes its version.
+// Match only this account's exact, quoted, argument-free tray command.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Folder, Version, Cmd: String;
+  Previous, Target: Int64;
+begin
+  if CurStep = ssInstall then begin
+    HadLegacyStartup :=
+      RegQueryStringValue(HKCU, InstallKey, 'InstallLocation', Folder) and
+      (CompareText(AddBackslash(Folder), AddBackslash(ExpandConstant('{app}'))) = 0) and
+      RegQueryStringValue(HKCU, InstallKey, 'DisplayVersion', Version) and
+      StrToVersion(Version, Previous) and StrToVersion('{#RileVersion}', Target) and
+      (ComparePackedVersion(Previous, Target) < 0) and
+      RegQueryStringValue(HKCU, RunKey, 'Rile', Cmd) and
+      (CompareText(Cmd, '"' + ExpandConstant('{app}\rile-desktop.exe') + '"') = 0);
+  end;
+end;
+
+function MigrateStartup(): Boolean;
+begin
+  // [Run] executes only after installation succeeds. The new launcher
+  // rechecks both the command and Windows approval before changing anything.
+  Result := HadLegacyStartup;
+end;
 
 function RestartAfterUpdate(): Boolean;
 begin
@@ -105,9 +148,7 @@ var
 begin
   Result := '';
   try
-    if not RegQueryStringValue(HKCU,
-        'Software\Microsoft\Windows\CurrentVersion\Uninstall\Kimo10000.Rile_is1',
-        'DisplayVersion', Installed) or (Installed <> '{#GetEnv("RILE_BASE")}') then
+    if not RegQueryStringValue(HKCU, InstallKey, 'DisplayVersion', Installed) or (Installed <> '{#GetEnv("RILE_BASE")}') then
       RaiseException('Installed version mismatch');
 #include GetEnv("RILE_DELTA_CODE")
   except

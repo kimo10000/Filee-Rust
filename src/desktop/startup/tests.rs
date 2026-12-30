@@ -141,6 +141,75 @@ fn repair_respects_windows_permission_and_separates_launch_from_registration() -
 }
 
 #[test]
+fn upgrade_only_migrates_enabled_legacy_commands_once() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let key = TestKey::new(dir.path(), "Run");
+    let win = TestKey::new(dir.path(), "Approval");
+    let target = dir.path().join("My tools تحويل").join(LAUNCHER);
+    fs::create_dir(target.parent().unwrap())?;
+    fs::write(&target, [])?;
+    let upgrade = || key.0.migrate_legacy(&target, &win.0);
+    let old = format!("\"{}\"", target.display());
+    assert!(!upgrade()?);
+    assert!(key.0.read()?.is_none());
+    for (state, allowed) in [(None, true), (Some(2), true), (Some(6), true),
+        (Some(3), false), (Some(7), false), (Some(55), false)] {
+        if let Some(code) = state {
+            let mut record = [0; 12];
+            record[0] = code;
+            win.write(REG_BINARY, &record);
+        }
+        key.text(&old);
+        let approval = win.0.approval();
+        assert_eq!(upgrade()?, allowed);
+        let entry = key.0.read()?.unwrap();
+        assert_eq!(entry.path, target);
+        assert_eq!(
+            entry.launch,
+            if allowed { Launch::SignIn } else { Launch::Tray }
+        );
+        assert_eq!(win.0.approval(), approval);
+        assert!(!upgrade()?);
+        assert_eq!(key.0.read()?.as_ref(), Some(&entry));
+    }
+    win.write(REG_BINARY, &[2]);
+    assert!(!upgrade()?);
+    assert_eq!(key.0.read()?.unwrap().launch, Launch::Tray);
+    Ok(())
+}
+
+#[test]
+fn upgrade_preserves_other_copies_unrecognized_values_and_missing_launchers() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let key = TestKey::new(dir.path(), "Run");
+    let win = TestKey::new(dir.path(), "Approval");
+    let target = dir.path().join(LAUNCHER);
+    let upgrade = || key.0.migrate_legacy(&target, &win.0);
+    let old = format!("\"{}\"", target.display());
+    key.text(&old);
+    assert!(upgrade().is_err());
+    assert_eq!(key.0.read()?.unwrap().launch, Launch::Tray);
+    fs::write(&target, [])?;
+    for text in [
+        format!("\"{}\"", dir.path().join("other").join(LAUNCHER).display()),
+        format!("\"{}\"", dir.path().join("different.exe").display()),
+        format!("{old} --home"),
+        format!("{old} --startup"),
+    ] {
+        key.text(&text);
+        let before = key.0.read()?;
+        assert!(!upgrade()?);
+        assert_eq!(key.0.read()?, before);
+    }
+    for text in ["invalid", &format!("{old} --custom")] {
+        key.text(text);
+        assert!(upgrade().is_err());
+        assert!(key.0.read().is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn old_entries_are_repairable_but_foreign_and_changed_commands_are_preserved() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let key = TestKey::new(dir.path(), "Run");

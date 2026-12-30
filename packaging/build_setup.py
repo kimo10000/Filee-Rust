@@ -15,8 +15,8 @@ ROOT = HERE if (HERE / "Cargo.toml").is_file() else HERE.parent
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 # v0.4.2 can only request the exact Setup.exe name. Give its updater the
 # delta for this transition. Later releases use explicit From-<version> names.
-BASE_VERSION = "0.4.6"
-BASE_SHA256 = "c3a91c88e613699cf495d452313f8590e4fcb1a96e52951940cb0c0702e136ae"
+BASE_VERSION = "0.4.7"
+BASE_SHA256 = "fb43aa9a2f898f384ae8270ff0826583448bd723e59fb20749358a166fd599b2"
 PREFIX = f"Rile-{VERSION}-Windows-x64"
 BRIDGE = (BASE_VERSION, VERSION) == ("0.4.2", "0.4.3")
 NAME = f"{PREFIX}-Full" if BRIDGE else f"{PREFIX}-Setup"
