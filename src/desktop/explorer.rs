@@ -1,9 +1,10 @@
-//! The classic Explorer verb passes one IDataObject per invocation. Keep
-//! the local server on this STA only until we own a copy of the paths.
+//! The classic Explorer verb passes one IDataObject per invocation. A
+//! running tray receives it directly. Otherwise COM starts the registered
+//! launcher, which collects the paths before starting the batch editor.
 use super::gesture;
 use std::{
     ffi::c_void,
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::mpsc::{self, Sender},
     time::{Duration, Instant},
@@ -13,7 +14,7 @@ use windows::Win32::{
     System::{
         Com::{
             CLSCTX_LOCAL_SERVER, CoRegisterClassObject, CoRevokeClassObject, IClassFactory,
-            IClassFactory_Impl, IDataObject, REGCLS_SINGLEUSE,
+            IClassFactory_Impl, IDataObject, REGCLS, REGCLS_MULTIPLEUSE, REGCLS_SINGLEUSE,
         },
         Ole::{DROPEFFECT, IDropTarget, IDropTarget_Impl, OleInitialize, OleUninitialize},
         SystemServices::MODIFIERKEYS_FLAGS,
@@ -100,16 +101,80 @@ impl IDropTarget_Impl for Selection_Impl {
     }
 }
 
+// Only the installed launcher may answer requests for this account.
+// A portable build or a second copy must not claim the installed verb.
+pub(super) fn owns_verb(exe: &Path) -> bool {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::{
+        Foundation::ERROR_SUCCESS,
+        System::Registry::{HKEY_CURRENT_USER, RRF_NOEXPAND, RRF_RT_REG_SZ, RegGetValueW},
+    };
+    let key = windows_core::HSTRING::from(
+        format!(r"Software\Classes\CLSID\{{{CLASS:?}}}\LocalServer32").as_str(),
+    );
+    let mut expected = OsString::from("\"");
+    expected.push(dunce::simplified(exe));
+    expected.push("\" --explorer");
+    let mut data = vec![0u16; expected.len() + 1];
+    let mut size = size_of_val(data.as_slice()) as u32;
+    // SAFETY: Read the default string into a bounded UTF-16 buffer. The
+    // registry command is compared as data and never executed here.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            null(),
+            RRF_RT_REG_SZ | RRF_NOEXPAND,
+            null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    status == ERROR_SUCCESS
+        && size >= 2
+        && size.is_multiple_of(2)
+        && OsString::from_wide(&data[..size as usize / 2 - 1]).eq_ignore_ascii_case(&expected)
+}
+
+pub(super) struct Server {
+    cookie: u32,
+    pub selections: mpsc::Receiver<Vec<PathBuf>>,
+}
+
+impl Server {
+    pub fn for_tray() -> Option<Self> {
+        if !owns_verb(&std::env::current_exe().ok()?) {
+            return None;
+        }
+        Self::register(&CLASS, REGCLS_MULTIPLEUSE).ok()
+    }
+
+    fn register(class: &GUID, mode: REGCLS) -> Result<Self> {
+        let (send, selections) = mpsc::channel();
+        let factory: IClassFactory = Factory(send).into();
+        // SAFETY: COM holds a reference until we revoke on the owning STA.
+        let cookie = unsafe { CoRegisterClassObject(class, &factory, CLSCTX_LOCAL_SERVER, mode)? };
+        Ok(Self { cookie, selections })
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // SAFETY: The server is scoped to the thread's OLE lifetime.
+        unsafe {
+            let _ = CoRevokeClassObject(self.cookie);
+        }
+    }
+}
+
 fn receive(class: &GUID, ready: impl FnOnce()) -> Result<Vec<PathBuf>> {
-    let (send, rx) = mpsc::channel();
-    let factory: IClassFactory = Factory(send).into();
+    let server = Server::register(class, REGCLS_SINGLEUSE)?;
+    ready();
     let deadline = Instant::now() + Duration::from_secs(30);
     // SAFETY: The caller owns an initialized STA. Pump its COM messages
     // until Drop returns or the shell abandons the request. No handles are
     // passed to the wait. Revoke the single-use class before exiting the STA.
     unsafe {
-        let cookie = CoRegisterClassObject(class, &factory, CLSCTX_LOCAL_SERVER, REGCLS_SINGLEUSE)?;
-        ready();
         let mut msg = MSG::default();
         let files = loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -117,7 +182,7 @@ fn receive(class: &GUID, ready: impl FnOnce()) -> Result<Vec<PathBuf>> {
                 break vec![];
             }
             let posted = PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0;
-            if let Ok(files) = rx.try_recv() {
+            if let Ok(files) = server.selections.try_recv() {
                 break files;
             }
             if posted {
@@ -136,7 +201,6 @@ fn receive(class: &GUID, ready: impl FnOnce()) -> Result<Vec<PathBuf>> {
                 );
             }
         };
-        CoRevokeClassObject(cookie)?;
         Ok(files)
     }
 }

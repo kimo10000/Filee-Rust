@@ -292,6 +292,9 @@ fn startup_checkbox_controls_the_tray_launcher() -> Result<()> {
     let target = match &installed {
         Some(path) => {
             assert_eq!(std::env::var("RUNNER_ENVIRONMENT")?, "github-hosted");
+            assert!(crate::desktop::explorer::owns_verb(path));
+            let foreign = dir.path().join(LAUNCHER);
+            assert!(!crate::desktop::explorer::owns_verb(&foreign));
             launcher(path.clone(), true)
         }
         None => {

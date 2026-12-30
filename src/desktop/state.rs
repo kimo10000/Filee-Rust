@@ -26,12 +26,16 @@ pub(super) enum Notice {
     #[cfg(windows)]
     Open(bool),
     #[cfg(windows)]
+    Explorer(Vec<PathBuf>),
+    #[cfg(windows)]
     Settings,
 }
 pub(super) struct Background {
     pub tx: Sender<Notice>,
     pub wake: Arc<std::sync::OnceLock<Context>>,
     rx: Receiver<Notice>,
+    #[cfg(windows)]
+    explorer: Vec<PathBuf>,
     pub running: HashMap<PathBuf, Arc<AtomicBool>>,
 }
 impl Default for Background {
@@ -41,6 +45,8 @@ impl Default for Background {
             tx,
             wake: Arc::default(),
             rx,
+            #[cfg(windows)]
+            explorer: Vec::new(),
             running: HashMap::new(),
         }
     }
@@ -111,6 +117,11 @@ impl Desktop {
             };
             match event {
                 Notice::Open(quit) => return Ok(!quit),
+                Notice::Explorer(paths) => {
+                    self.add(paths);
+                    self.home = false;
+                    return Ok(true);
+                }
                 Notice::Frames(req) => {
                     self.frames.push_back(req);
                     return Ok(true);
@@ -254,6 +265,15 @@ impl Desktop {
         while let Ok(event) = self.background.rx.try_recv() {
             changed |= self.handle_notice(event, Some(_ctx));
         }
+        // Files sent during conversion belong to the next batch. Never
+        // reset the active worker or silently discard a shell selection.
+        #[cfg(windows)]
+        if !self.busy() && !self.background.explorer.is_empty() {
+            let paths = std::mem::take(&mut self.background.explorer);
+            self.add(paths);
+            self.home = false;
+            self.picker = None;
+        }
         if changed {
             self.save_profile();
         }
@@ -343,6 +363,16 @@ impl Desktop {
                     self.show_home(ctx);
                 }
                 self.modal = Some(Dialog::General);
+            }
+            #[cfg(windows)]
+            Notice::Explorer(paths) => {
+                self.background.explorer.extend(paths);
+                self.pending_hide = false;
+                if let Some(ctx) = _view {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
             }
             #[cfg(windows)]
             Notice::Open(quit) => {

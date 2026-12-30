@@ -1,5 +1,8 @@
 use super::*;
-use crate::{catalog::Engines, desktop::Desktop};
+use crate::{
+    catalog::Engines,
+    desktop::{Desktop, Notice},
+};
 use windows::Win32::{
     System::{
         Com::{CoCreateGuid, CoCreateInstance, CoTaskMemFree},
@@ -76,5 +79,37 @@ fn explorer_selects_one_batch_without_starting_conversion() -> anyhow::Result<()
         assert_eq!(app.queue, files);
     }
     assert!(invoke(&[])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn explorer_wakes_the_tray_and_preserves_busy_batches() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = dir.path().join("first.txt");
+    let second = dir.path().join("second.pdf");
+    std::fs::write(&first, [])?;
+    std::fs::write(&second, [])?;
+    let first = dunce::canonicalize(first)?;
+    let second = dunce::canonicalize(second)?;
+    let mut app = Desktop::new(vec![], Engines::default());
+    let send = app.background.tx.clone();
+    assert!(send.send(Notice::Explorer(vec![first.clone()])).is_ok());
+    assert!(app.wait_for_home()?);
+    assert!(!app.home);
+    assert_eq!(app.queue, std::slice::from_ref(&first));
+
+    let ctx = eframe::egui::Context::default();
+    let (_worker, rx) = mpsc::channel();
+    app.rx = Some(rx);
+    app.home = true;
+    let more = Notice::Explorer(vec![first.clone(), second.clone()]);
+    assert!(send.send(more).is_ok());
+    app.background_events(&ctx);
+    assert!(app.busy());
+    assert_eq!(app.queue, std::slice::from_ref(&first));
+    app.rx = None;
+    app.background_events(&ctx);
+    assert_eq!(app.queue, [first, second]);
+    assert!(!app.home && !app.busy());
     Ok(())
 }

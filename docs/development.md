@@ -26,7 +26,7 @@ Pushes to `release/v0.4.8` run the full installer and incremental upgrade checks
 
 ## File Explorer integration
 
-Setup registers **Convert with Rile** under `HKCU\Software\Classes\*\shell\Rile.Convert` and its per-user COM class. The classic verb uses `MultiSelectModel=Player` with an `IDropTarget` local server. Explorer passes a single shell data object for the selection. Rile extracts local files, releases COM and opens the same batch editor as `rile gui <files>`. The Windows test sends single and multiple files across COM apartments and checks that no conversion starts. Setup removes the verb and class on uninstall.
+Setup registers **Convert with Rile** under `HKCU\Software\Classes\*\shell\Rile.Convert` and its per-user COM class. The classic verb uses `MultiSelectModel=Player` with an `IDropTarget` local server. Explorer passes a single shell data object for the selection. When Rile is closed, the launcher extracts local files and opens the same batch editor as `rile gui <files>`. When Rile is running, its tray handles the selection in the existing window. Only the registered launcher can claim the verb. The Windows test sends single and multiple files across COM apartments and checks that no conversion starts. Setup removes the verb and class on uninstall.
 
 The [Windows 11 primary menu](https://blogs.windows.com/windowsdeveloper/2021/07/19/extending-the-context-menu-and-share-dialog-in-windows-11/) requires an `IExplorerCommand` handler and app identity. For an existing Win32 installer, a sparse package can supply that identity. This release uses the classic menu under **Show more options**.
 
