@@ -8,12 +8,9 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek},
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, atomic::AtomicUsize},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,6 +99,15 @@ pub struct Info {
 fn number(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.)
 }
+pub(crate) fn duration(line: &str) -> Option<f64> {
+    let value = line.trim().strip_prefix("Duration: ")?.split(',').next()?;
+    let mut parts = value.split(':');
+    let h = number(parts.next()?)?;
+    let m = number(parts.next()?)?;
+    let sec = number(parts.next()?)?;
+    let duration = h * 3600. + m * 60. + sec;
+    (parts.next().is_none() && duration.is_finite() && duration > 0.).then_some(duration)
+}
 fn parse(log: &str) -> Result<Info> {
     let mut info = Info::default();
     let mut video = false;
@@ -110,14 +116,8 @@ fn parse(log: &str) -> Result<Info> {
         .map(str::trim)
         .take_while(|l| !l.starts_with("Stream mapping:") && !l.starts_with("Output #"))
     {
-        if let Some(d) = line
-            .strip_prefix("Duration: ")
-            .and_then(|s| s.split(',').next())
-        {
-            let parts: Vec<_> = d.split(':').filter_map(number).collect();
-            if let [h, m, s] = parts.as_slice() {
-                info.duration = Some(h * 3600. + m * 60. + s).filter(|t| *t > 0.);
-            }
+        if let Some(value) = duration(line) {
+            info.duration = Some(value);
         }
         if !line.starts_with("Stream #") {
             continue;
@@ -187,17 +187,6 @@ pub(crate) fn preview(src: &Path, s: &Settings, e: &Engines) -> Result<(image::R
     Ok((image, path.metadata()?.len()))
 }
 
-fn progress(file: &mut fs::File) -> Option<usize> {
-    let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(1024))).ok()?;
-    let mut lines = String::new();
-    file.take(1024).read_to_string(&mut lines).ok()?;
-    lines
-        .lines()
-        .rev()
-        .find_map(|l| l.strip_prefix("frame=")?.trim().parse().ok())
-}
-
 pub(crate) fn extract(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Result<Products> {
     let opts = s.frames.as_ref().context(
         "Choose --frame-at SECONDS, --all-frames, --every-seconds S or --every-frames N",
@@ -216,8 +205,6 @@ pub(crate) fn extract(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Res
         fs::create_dir(&dir)?;
         dir
     };
-    let report = tempfile::NamedTempFile::new_in(work)?;
-    let mut reader = report.reopen()?;
     let mut cmd = external::command("ffmpeg", e)?;
     cmd.current_dir(&dir)
         .args([
@@ -226,13 +213,9 @@ pub(crate) fn extract(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Res
             "-loglevel",
             "error",
             "-n",
-            "-progress",
-            "pipe:1",
-            "-nostats",
             "-protocol_whitelist",
             "file,pipe",
-        ])
-        .stdout(report.reopen()?);
+        ]);
     if opts.start > 0. {
         cmd.arg("-ss").arg(format!("{:.6}", opts.start));
     }
@@ -284,16 +267,7 @@ pub(crate) fn extract(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Res
                 .arg((u32::from(s.quality) * 9 / 100).to_string());
         }
     }
-    cmd.arg(&name);
-    let mut prior = 0;
-    external::monitored(cmd, s, || {
-        if let Some(n) = progress(&mut reader)
-            && n > prior
-        {
-            opts.completed.fetch_add(n - prior, Ordering::Relaxed);
-            prior = n;
-        }
-    })?;
+    external::encode(cmd, &name, s, Some(opts))?;
     s.active()?;
     let first = if single {
         dir.join(name)

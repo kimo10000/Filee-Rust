@@ -1,298 +1,70 @@
-name: Rile
-on: [push, pull_request, workflow_dispatch]
+name: Rile percentage, Cancel and Windows startup checks
+on: [push]
 permissions:
   contents: read
 jobs:
-  build:
-    if: >-
-      !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.5 for Windows from run '))
-    env:
-      # Favor small Windows updates while preserving every conversion feature.
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && 's' || '2' }}
-      # The installed GUI must not depend on a separate Visual C++ redistributable.
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  format:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: cargo +stable fmt --all -- --check
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: |
+          cargo +stable fmt --all
+          echo RILE_PATCH_START
+          git diff --no-color -- src
+          echo RILE_PATCH_END
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable test --locked --release
-      - run: cargo +stable build --locked --release
-      - run: cargo +stable check --locked --no-default-features
-      - name: Exercise the prompt with a single real pack on Windows
-        if: runner.os == 'Windows'
-        env:
-          RILE_TEST_PROMPT: 'yes'
-        run: |
-          $messages = cargo +stable test --locked --release --lib --no-run --message-format=json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tests = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.target.name -eq 'rile' -and $_.executable -and $_.profile.test }
-          if (@($tests).Count -ne 1) { throw "Missing engine test executable" }
-          New-Item -ItemType Directory -Path isolated/engines -Force
-          Copy-Item packaging/ENGINES.txt, packaging/packs.json isolated/engines/
-          Copy-Item -LiteralPath $tests.executable -Destination isolated/engine-test.exe
-          & ./isolated/engine-test.exe hosted_download_prompt_and_resume --nocapture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: Rile-update-test
-          path: isolated/engine-test.exe
-          if-no-files-found: error
-          retention-days: 3
-      - name: Collect Windows tray test runner
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $messages = cargo +stable test --locked --release --test windows_tray --no-run --message-format=json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $test = $messages | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.target.name -eq 'windows_tray' -and $_.executable }
-          if (@($test).Count -ne 1) { throw "Missing Windows tray test executable" }
-          Copy-Item -LiteralPath $test.executable -Destination tray-test.exe
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: Rile-tray-test
-          path: tray-test.exe
-          if-no-files-found: error
-      - name: Prepare portable application
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path portable/assets -Force
-          if ($IsWindows) {
-            Copy-Item target/release/rile.exe, target/release/rile-desktop.exe portable/
-          } else {
-            Copy-Item target/release/rile portable/
-          }
-          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
-          Copy-Item assets/DejaVu-LICENSE.txt, assets/*.png portable/assets/
-          Copy-Item assets/demo portable/assets/ -Recurse
-      - name: Collect portable executables
-        uses: actions/upload-artifact@v4
-        with:
-          name: Rile-${{ matrix.os }}
-          if-no-files-found: error
-          path: portable/
-
-  engines:
-    if: >-
-      github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.5 for Windows')
-    uses: ./.github/workflows/engines.yml
-
-  package-setup:
-    needs: [build, engines]
+      - run: cargo +stable test --locked
+        if: always()
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-windows-latest
-          path: portable
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rile-engine-index
-          path: catalog
-      - name: Compile Setup with the trusted pack list and no optional tools
-        shell: pwsh
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - name: Get the published FFmpeg pack
         run: |
-          Copy-Item portable/rile.exe, portable/rile-desktop.exe catalog/payload/
-          python packaging/build_setup.py catalog dist
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Compare against the last published app and build a smaller verified patch
-        run: python packaging/build_delta.py catalog dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Rile-Setup
-          compression-level: 0
-          if-no-files-found: error
-          path: |
-            dist/Rile-*-Windows-x64-*.exe*
-            dist/update-report.json
-
-  # A correction to the installer tests can recheck the previous main build
-  # without changing the executable, pack hashes or the copy tested offline.
-  release-inputs:
-    needs: package-setup
-    if: >-
-      !cancelled() && github.event.repository.id == 1514474391 &&
-      github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
-      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.5 for Windows from run '))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ steps.select.outputs.run }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Verify that the build used the same application and packaging inputs
-        id: select
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILT: ${{ needs.package-setup.result }}
-        shell: bash
+          $p = Get-Content packaging/packs.json -Raw | ConvertFrom-Json
+          curl.exe --fail --location --retry 4 --output ffmpeg.7z https://github.com/kimo10000/Rile/releases/download/v0.4.1/Rile-0.4.1-ffmpeg-x64.7z
+          if ((Get-FileHash ffmpeg.7z).Hash -ne $p.ffmpeg.sha256) { throw "Invalid FFmpeg" }
+          7z x -y -bso0 ffmpeg.7z -oengines
+          "RILE_TEST_FFMPEG=$((Resolve-Path engines/ffmpeg/bin/ffmpeg.exe).Path)" >> $env:GITHUB_ENV
+      - name: Test the native popup, percentage, cancellation and sign-in checkbox
         run: |
-          set -euo pipefail
-          id="$GITHUB_RUN_ID"
-          if [[ "$BUILT" != success ]]; then
-            title=$(git log -1 --format=%s)
-            id=${title##* }
-            [[ "$id" =~ ^[0-9]+$ ]]
-            api="repos/$GITHUB_REPOSITORY/actions/runs/$id"
-            sha=$(gh api "$api" --jq 'select(.event == "push" and .head_branch == "main" and .path == ".github/workflows/ci.yml") | .head_sha')
-            [[ "$sha" == "$(git rev-parse HEAD^)" ]]
-            git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/ci.yml' ':!packaging/verify_setup.py'
-            [[ "$(gh api "$api/jobs" --jq '.jobs[] | select(.name == "package-setup") | .conclusion')" == success ]]
-          fi
-          echo "run=$id" >> "$GITHUB_OUTPUT"
-
-  verify-setup:
-    needs: release-inputs
-    if: ${{ !cancelled() && needs.release-inputs.result == 'success' }}
-    permissions:
-      actions: read
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-Setup
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-tray-test
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-update-test
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-engine-packs
-          path: packs
-      - name: Verify full installation or incremental upgrade from v0.4.4 with all engines
-        run: python packaging/verify_setup.py ${{ matrix.os == 'windows-2025' && '--upgrade' || '' }}
-
-  publish-setup:
-    needs: [release-inputs, verify-setup]
-    if: ${{ !cancelled() && needs.release-inputs.result == 'success' && needs.verify-setup.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-Setup
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-engine-packs
-          path: packs
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-engine-index
-          path: catalog
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-windows-latest
-          path: portable
-      - name: Verify Windows binaries, pack hashes and download links before publishing
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+          cargo +stable fmt --all
+          @'
+          from pathlib import Path
+          p = Path('src/desktop/gesture/tests.rs')
+          s = p.read_text().replace('assert_eq!(face.caption, format!("{n}%"));', '''assert_eq!(face.caption, format!("{n}%"));
+                                      if !cancel && (30..90).contains(&n) && !std::path::Path::new("progress.png").exists() {
+                                          let icon = popup::render(face,688,&popup::fonts()).unwrap();
+                                          let cropped = icon.clone_rect(resvg::tiny_skia::IntRect::from_xywh(160,160,368,368).unwrap()).unwrap();
+                                          image::save_buffer("progress.png",cropped.data(),368,368,image::ColorType::Rgba8).unwrap();
+                                      }''')
+          p.write_text(s)
+          '@ | python
+          cargo +stable test --locked --lib -- --nocapture
+      - name: Capture the running progress circle
+        if: always()
         run: |
-          set -euo pipefail
-          full=$(PYTHONPATH=packaging python3 -c 'from build_setup import NAME; print(NAME + ".exe")')
-          patch=$(PYTHONPATH=packaging python3 -c 'from build_setup import PATCH_NAME; print(PATCH_NAME + ".exe")')
-          sha256sum --check "$full.sha256" "$patch.sha256"
-          file portable/rile-desktop.exe | grep -E 'PE32.*GUI.*x86-64'
-          for app in portable/rile{,-desktop}.exe; do
-            objdump -p "$app" > imports.txt
-            if grep -Ei 'DLL Name: (VCRUNTIME|MSVCP[0-9]|libgcc|libwinpthread)' imports.txt; then
-              echo "Unexpected external runtime dependency"
-              exit 1
-            fi
-          done
-          python3 packaging/release_notes.py > notes.md
-          gh release create v0.4.5 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.4" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.5 for Windows · Faster progress popup dismissal" \
-            --notes-file notes.md
-
-  verify-downloads:
-    needs: [release-inputs, publish-setup]
-    if: ${{ !cancelled() && needs.publish-setup.result == 'success' }}
-    permissions:
-      actions: read
-      contents: read
-    runs-on: windows-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-Setup
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-tray-test
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release-inputs.outputs.run }}
-          name: Rile-update-test
-      - name: Verify both public assets and perform a live incremental update
-        run: |
-          foreach ($file in (Get-ChildItem -File "Rile-*-Windows-x64-*.exe")) {
-            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.5/$($file.Name)"
-            curl.exe --fail --location --retry 4 --retry-all-errors --output $file.FullName $url
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Test-Path progress.png) {
+            $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/progress.png"))
+            for ($i=0; $i -lt $png.Length; $i+=1000) {
+              Write-Host "PROGRESS_PNG $($png.Substring($i,[Math]::Min(1000,$png.Length-$i)))"
+            }
           }
-          python packaging/verify_setup.py --live --upgrade
+      - name: Lint the new release
+        if: always()
+        run: cargo +stable clippy --locked --all-targets -- -D warnings

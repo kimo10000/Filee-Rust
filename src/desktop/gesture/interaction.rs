@@ -111,7 +111,7 @@ fn hosted_windows_ctrl_drag_cancel_and_convert() -> anyhow::Result<()> {
             |notice| {
                 let _ = events.send(notice);
             },
-            |hwnd, _| {
+            |hwnd, _, _| {
                 if first {
                     let _ = startup.send(hwnd as isize);
                     first = false;

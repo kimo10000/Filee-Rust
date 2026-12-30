@@ -1,4 +1,4 @@
-use super::{ENTRIES, Files, LIMIT, Settings, unpack_one, valid};
+use super::{ENTRIES, Files, LIMIT, Member, Settings, unpack_one, valid};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File},
@@ -17,15 +17,16 @@ pub(super) fn name(path: &Path) -> Result<String> {
 
 pub(super) fn write_7z(out: File, files: &Files, s: &Settings) -> Result<()> {
     let mut writer = sevenz_rust2::ArchiveWriter::new(out)?;
-    for (path, relative) in files {
+    for (i, (path, relative)) in files.iter().enumerate() {
         s.active()?;
         let entry = sevenz_rust2::ArchiveEntry::from_path(path, name(relative)?);
         let input = if entry.is_directory {
             None
         } else {
-            Some(File::open(path)?)
+            Some(Member::new(File::open(path)?, s, i, files.len(), entry.size))
         };
         writer.push_archive_entry(entry, input)?;
+        s.progress.report(i as u64 + 1, files.len() as u64);
     }
     writer.finish()?;
     Ok(())
@@ -47,7 +48,7 @@ pub(super) fn write_rar(dst: &Path, files: &Files, s: &Settings) -> Result<()> {
         }
     }
     let mut writer = rar_rs::ArchiveWriter::create_with(dst, options)?;
-    for (path, relative) in files {
+    for (i, (path, relative)) in files.iter().enumerate() {
         s.active()?;
         let key = name(relative)?;
         if path.is_dir() {
@@ -55,6 +56,7 @@ pub(super) fn write_rar(dst: &Path, files: &Files, s: &Settings) -> Result<()> {
         } else {
             writer.add_path_as_with(path, &key, member)?;
         }
+        s.progress.report(i as u64 + 1, files.len() as u64);
     }
     writer.finish()?;
     Ok(())
@@ -98,8 +100,13 @@ pub(super) fn read_7z(file: File, root: &Path, s: &Settings) -> Result<()> {
         "Archive has too many entries"
     );
     let mut left = LIMIT;
+    let count = archive.archive().files.len();
+    let mut index = 0;
     archive.for_each_entries(|entry, reader| {
-        read_7z_member(root, entry, reader, &mut left, s).map_err(std::io::Error::other)?;
+        let mut member = Member::new(reader, s, index, count, entry.size);
+        read_7z_member(root, entry, &mut member, &mut left, s).map_err(std::io::Error::other)?;
+        index += 1;
+        s.progress.report(index as u64, count as u64);
         Ok(true)
     })?;
     Ok(())
@@ -113,8 +120,9 @@ pub(super) fn read_rar(src: &Path, root: &Path, s: &Settings) -> Result<()> {
     );
     let ids = archive.entries().map(|e| e.id()).collect::<Vec<_>>();
     let mut left = LIMIT;
-    for id in ids {
+    for (i, &id) in ids.iter().enumerate() {
         s.active()?;
+        s.progress.report(i as u64, ids.len() as u64);
         let entry = archive.entry(id)?;
         let regular = if entry.host_os() == 1 {
             matches!(entry.attributes() & 0o170000, 0 | 0o040000 | 0o100000)

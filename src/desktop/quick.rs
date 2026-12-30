@@ -288,6 +288,25 @@ pub mod popup {
         let remaining = (1. - elapsed.as_secs_f32() / 0.08).max(0.);
         255 - (140. * remaining * remaining).round() as u8
     }
+    #[derive(PartialEq, Clone, Copy, Debug)]
+    pub enum Meter {
+        Percent(u32),
+        Busy(u8),
+        Stopping,
+        Error,
+    }
+
+    // Both the layered bitmap and the Windows hit test use these logical
+    // dimensions. CSS-style pill ends must not accept clicks in the corners.
+    const BUTTON_Y: f32 = 35.;
+    const HALF_WIDTH: f32 = 43.;
+    const HALF_HEIGHT: f32 = 15.;
+    pub fn cancel_hit(point: Pos2) -> bool {
+        let delta = point - pos2(SIZE / 2., SIZE / 2. + BUTTON_Y);
+        let x = (delta.x.abs() - (HALF_WIDTH - HALF_HEIGHT)).max(0.);
+        x * x + delta.y * delta.y <= HALF_HEIGHT * HALF_HEIGHT
+    }
+
     #[derive(PartialEq, Clone, Default, Debug)]
     pub struct View {
         pub dark: bool,
@@ -296,7 +315,13 @@ pub mod popup {
         pub hot: Option<&'static str>,
         pub caption: String,
         pub hint: String,
-        pub progress: Option<u32>,
+        pub progress: Option<Meter>,
+        pub cancel_hot: bool,
+    }
+    impl View {
+        pub fn can_cancel(&self) -> bool {
+            matches!(self.progress, Some(Meter::Percent(_) | Meter::Busy(_)))
+        }
     }
     pub fn fonts() -> usvg::Options<'static> {
         let mut opts = usvg::Options::default();
@@ -363,9 +388,30 @@ pub mod popup {
                 r#"<text x="{x}" y="{y}" fill="{color}" font-size="{font}">{safe}</text>"#
             );
         };
-        if let Some(percent) = v.progress {
-            let dash = 2. * std::f32::consts::PI * 56. * percent.min(100) as f32 / 100.;
-            write!(svg,r#"<circle r="69" fill="{bg}"/><circle r="56" stroke="{edge}" stroke-width="6" fill="none"/><circle r="56" stroke="{accent}" stroke-width="6" fill="none" stroke-dasharray="{dash} 400" transform="rotate(-90)" stroke-linecap="round"/>"#).ok()?;
+        if let Some(meter) = v.progress {
+            let (fraction, angle) = match meter {
+                Meter::Percent(n) => (n.min(100) as f32 / 100., -90),
+                Meter::Busy(step) => (0.22, i32::from(step) * 30 - 90),
+                Meter::Stopping | Meter::Error => (0., 0),
+            };
+            let dash = TAU * 74. * fraction;
+            write!(svg, r#"<circle r="86" fill="{bg}" stroke="{edge}"/><circle r="74" stroke="{edge}" stroke-width="6" fill="none"/>"#).ok()?;
+            if fraction > 0. {
+                write!(svg, r#"<circle r="74" stroke="{accent}" stroke-width="6" fill="none" stroke-dasharray="{dash} 500" transform="rotate({angle})" stroke-linecap="round"/>"#).ok()?;
+            }
+            if v.can_cancel() {
+                let font = if matches!(meter, Meter::Percent(_)) { 30 } else { 17 };
+                text(&mut svg, 0., -11., font, fg, &v.caption);
+                text(&mut svg, 0., 10., 12, muted, &v.hint);
+                let (fill, ink) = match (v.cancel_hot, v.dark) {
+                    (true, _) => ("#b21d39", "#ffffff"),
+                    (_, true) => ("#492934", "#ffb1bc"),
+                    _ => ("#ffe6ea", "#9b1732"),
+                };
+                write!(svg, r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{HALF_HEIGHT}" fill="{fill}"/>"#,
+                       -HALF_WIDTH, BUTTON_Y - HALF_HEIGHT, HALF_WIDTH * 2., HALF_HEIGHT * 2.).ok()?;
+                text(&mut svg, 0., BUTTON_Y + 4., 13, ink, "Cancel");
+            }
         } else if v.options.is_empty() {
             // The explicit Show wheel action has no formats until a file
             // arrives. Keep a generous OLE hit area around a compact prompt.
@@ -397,15 +443,10 @@ pub mod popup {
                 );
             }
         }
-        text(
-            &mut svg,
-            0.,
-            -1.,
-            if v.progress.is_some() { 15 } else { 17 },
-            fg,
-            &v.caption,
-        );
-        text(&mut svg, 0., 21., 12, muted, &v.hint);
+        if !v.can_cancel() {
+            text(&mut svg, 0., -1., if v.progress.is_some() { 15 } else { 17 }, fg, &v.caption);
+            text(&mut svg, 0., 21., 12, muted, &v.hint);
+        }
         svg.push_str("</g></svg>");
         let tree = usvg::Tree::from_str(&svg, fonts).ok()?;
         let mut pixels = tiny_skia::Pixmap::new(size, size)?;

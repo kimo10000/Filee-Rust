@@ -257,6 +257,7 @@ pub fn assemble(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> R
                 split_every: None,
                 split_parts: None,
                 pages: None,
+                progress: Default::default(),
                 ..s.clone()
             };
             let out = crate::convert(std::slice::from_ref(p), &inner, &sub, e)?;
@@ -271,6 +272,9 @@ pub fn assemble(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> R
             pages.push(Object::Reference(page));
         }
         doc.objects.append(&mut part.objects);
+        if inputs.len() > 1 && s.split_every.is_none() && s.split_parts.is_none() {
+            s.progress.report(n as u64 + 1, inputs.len() as u64);
+        }
     }
     let mut result = vec![];
     if s.split_every.is_some() || s.split_parts.is_some() {
@@ -290,7 +294,8 @@ pub fn assemble(inputs: &[PathBuf], work: &Path, s: &Settings, e: &Engines) -> R
                 };
                 let dst = work.join(format!("out{suffix}.pdf"));
                 finish(doc.clone(), root, group.to_vec(), &dst)?;
-                result.push((suffix, dst))
+                result.push((suffix, dst));
+                s.progress.report(offset as u64, pages.len() as u64);
             }
         }
     } else {
@@ -315,8 +320,10 @@ pub fn read_text(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Result<S
         }
     }
     let mut extracted = String::new();
-    for page in pages {
+    let total = pages.len() as u64;
+    for (index, page) in pages.into_iter().enumerate() {
         s.active()?;
+        s.progress.report(index as u64, total);
         match doc.extract_text(&[page as u32]) {
             Ok(part) => extracted.push_str(&part),
             Err(_) => return crate::pdf_text::read(src, s),
@@ -344,8 +351,10 @@ pub fn render(src: &Path, work: &Path, s: &Settings, _e: &Engines) -> Result<Pro
         bg_color: WHITE,
     };
     let mut results = vec![];
+    let total = chosen.len() as u64;
     for n in chosen {
         s.active()?;
+        s.progress.report(results.len() as u64, total);
         let page = &pages[n - 1];
         let (w, h) = page.render_dimensions();
         ensure!(
@@ -382,7 +391,8 @@ pub fn render(src: &Path, work: &Path, s: &Settings, _e: &Engines) -> Result<Pro
         } else {
             picture::convert(&png, &dst, s)?
         }
-        results.push((suffix, dst))
+        results.push((suffix, dst));
+        s.progress.report(results.len() as u64, total);
     }
     Ok(results)
 }

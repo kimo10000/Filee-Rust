@@ -13,6 +13,8 @@ mod pdf;
 mod pdf_text;
 mod picture;
 pub mod profile;
+mod progress;
+pub use progress::Progress;
 pub mod receipt;
 mod table;
 pub mod watch;
@@ -63,6 +65,8 @@ pub struct Settings {
     pub frames: Option<frames::Options>,
     #[serde(skip)]
     pub track_outputs: bool,
+    #[serde(skip)]
+    pub progress: Progress,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -87,6 +91,7 @@ impl Default for Settings {
             cancel: Arc::new(AtomicBool::new(false)),
             frames: None,
             track_outputs: false,
+            progress: Progress::default(),
         }
     }
 }

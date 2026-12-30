@@ -207,7 +207,7 @@ fn native_popup_renders_and_hit_tests_agree() {
             117
         );
     }
-    view.progress = Some(50);
+    view.progress = Some(Meter::Percent(50));
     assert!(render(&view, SIZE as u32, &fonts).is_some())
 }
 #[test]
@@ -497,5 +497,33 @@ fn empty_manual_target_is_a_compact_prompt_in_both_themes() {
         assert!(pixels.pixel(172, 40).unwrap().alpha() < 5);
         assert_eq!(pixels.pixel(172, 180).unwrap().alpha(), 255);
         assert_eq!(target(pos2(172., 180.), &[]), None);
+    }
+}
+
+#[test]
+fn progress_button_paint_and_hit_area_match_at_multiple_scales() {
+    use quick::popup::*;
+    let fonts = fonts();
+    for dark in [true, false] {
+        let mut view = View {
+            dark,
+            caption: "47%".into(),
+            hint: "MP3".into(),
+            progress: Some(Meter::Percent(47)),
+            ..Default::default()
+        };
+        for scale in [1., 1.25, 1.5, 2.] {
+            let size = (SIZE * scale) as u32;
+            let normal = render(&view, size, &fonts).unwrap();
+            view.cancel_hot = true;
+            let hot = render(&view, size, &fonts).unwrap();
+            view.cancel_hot = false;
+            for (x, y, inside) in [(172., 197., true), (134., 207., true), (172., 172., false), (130., 193., false)] {
+                let px = (x * scale) as u32;
+                let py = (y * scale) as u32;
+                assert_eq!(cancel_hit(pos2(px as f32, py as f32) / scale), inside);
+                assert_eq!(normal.pixel(px, py) != hot.pixel(px, py), inside);
+            }
+        }
     }
 }

@@ -93,6 +93,7 @@ pub fn reusable(s: &Settings) -> Settings {
         crop: None,
         frames: None,
         track_outputs: false,
+        progress: Default::default(),
         ..s.clone()
     }
 }

@@ -155,7 +155,7 @@ impl Table {
                 .collect(),
         )
     }
-    fn xlsx(&self, path: &Path) -> Result<()> {
+    fn xlsx(&self, path: &Path, s: &Settings) -> Result<()> {
         ensure!(
             self.headers.len() <= 16384 && self.rows.len() < 1048576,
             "Too many rows or columns for XLSX"
@@ -185,6 +185,8 @@ impl Table {
             .chain(self.rows.iter())
             .enumerate()
         {
+            s.active()?;
+            s.progress.report(i as u64, self.rows.len() as u64 + 1);
             xml.push_str(&format!("<row r=\"{}\">", i + 1));
             for (col, v) in row.iter().enumerate() {
                 let loc = format!("{}{}", column(col + 1), i + 1);
@@ -212,16 +214,19 @@ impl Table {
         zip.finish()?;
         Ok(())
     }
-    fn write(self, dst: &Path, to: &str) -> Result<()> {
+    fn write(self, dst: &Path, to: &str, s: &Settings) -> Result<()> {
         if to == "xlsx" {
-            return self.xlsx(dst);
+            return self.xlsx(dst, s);
         }
         if matches!(to, "csv" | "tsv") {
             let mut w = csv::WriterBuilder::new()
                 .delimiter(if to == "csv" { b',' } else { b'\t' })
                 .from_path(dst)?;
             w.write_record(&self.headers)?;
-            for r in self.rows {
+            let total = self.rows.len() as u64;
+            for (i, r) in self.rows.into_iter().enumerate() {
+                s.active()?;
+                s.progress.report(i as u64, total);
                 w.write_record(r.iter().map(cell))?
             }
             w.flush()?;
@@ -235,6 +240,8 @@ impl Table {
             .chain(self.rows.iter().map(|r| r.iter().map(cell).collect()))
             .enumerate()
         {
+            s.active()?;
+            s.progress.report(i as u64, self.rows.len() as u64 + 1);
             match to {
                 "html" => {
                     let tag = if i == 0 { "th" } else { "td" };
@@ -311,15 +318,15 @@ pub fn convert(src: &Path, dst: &Path, s: &Settings) -> Result<()> {
         table = Some(t);
         v
     };
+    s.active()?;
     let text = match to {
         "json" => serde_json::to_string_pretty(&value)?,
         "jsonl" => {
             let mut lines = String::new();
-            for v in value
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or(std::slice::from_ref(&value))
-            {
+            let records = value.as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(&value));
+            for (i, v) in records.iter().enumerate() {
+                s.active()?;
+                s.progress.report(i as u64, records.len() as u64);
                 lines.push_str(&serde_json::to_string(v)?);
                 lines.push('\n')
             }
@@ -336,7 +343,7 @@ pub fn convert(src: &Path, dst: &Path, s: &Settings) -> Result<()> {
                 Some(table) => table,
                 None => Table::from_value(value)?,
             };
-            return t.write(dst, to);
+            return t.write(dst, to, s);
         }
     };
     fs::write(dst, text)?;

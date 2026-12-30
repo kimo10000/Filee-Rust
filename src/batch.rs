@@ -287,6 +287,7 @@ fn execute(inputs: &[PathBuf], s: &Settings, e: &Engines, names: &Mutex<Names>) 
             temp.is_file() || temp.is_dir(),
             "Converter did not write the expected output"
         );
+        s.active()?;
         if temp.is_file() {
             let staged = tempfile::TempPath::try_from_path(temp)?;
             if s.conflict == Conflict::Overwrite {
@@ -349,15 +350,28 @@ pub fn run(
                 loop {
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = tasks.get(index) else { break };
-                    let outcome = std::panic::catch_unwind(|| execute(job, s, e, &names))
+                    let tracked = s.progress.enabled().then(|| Settings {
+                        progress: s.progress.task(),
+                        ..s.clone()
+                    });
+                    let settings = tracked.as_ref().unwrap_or(s);
+                    let outcome = std::panic::catch_unwind(|| execute(job, settings, e, &names))
                         .unwrap_or_else(|_| {
                             Err(anyhow::anyhow!("Converter could not read this input"))
                         })
                         .unwrap_or_else(|err| {
                             Outcome::failure(&job[0], err, s.cancel.load(Ordering::Relaxed))
                         });
+                    if !s.cancel.load(Ordering::Relaxed) {
+                        settings.progress.finish();
+                    }
                     event(index, &outcome);
                     results.lock().unwrap()[index] = Some(outcome);
+                    // The tray cancels the whole drop. Do not create history
+                    // entries for queued inputs that never began conversion.
+                    if tracked.is_some() && s.cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
                 }
             });
         }
