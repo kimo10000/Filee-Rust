@@ -30,7 +30,7 @@ Open **Engines** from Home. Each missing tool has a size and a **Download** butt
 
 **Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.7 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in v0.4.1 through v0.4.7.
 
-The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. See the [engine source archive](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Sources-Rile-0.4.1-Engines.zip), [packaging script](../packaging/engines.py) and [engine notices](../packaging/ENGINES.txt).
+The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. See the [engine source archive](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Sources-Rile-0.4.1-Engines.zip), [packaging script](https://github.com/kimo10000/Rile/blob/main/packaging/engines.py) and [engine notices](https://github.com/kimo10000/Rile/blob/main/packaging/ENGINES.txt).
 
 For standalone source builds, Linux, macOS and the smaller developer artifacts, Rile can also discover local executables in a flat `engines` directory, on PATH or in standard installation directories.
 

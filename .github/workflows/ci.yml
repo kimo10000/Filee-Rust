@@ -73,7 +73,9 @@ jobs:
           } else {
             Copy-Item target/release/rile portable/
           }
-          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
+          Copy-Item README.md, CHANGELOG.md, LICENSE, THIRD-PARTY-NOTICES.txt portable/
+          Copy-Item docs portable/ -Recurse
+          Copy-Item assets/*.svg portable/assets/
           Copy-Item assets/DejaVu-LICENSE.txt, assets/*.png portable/assets/
           Copy-Item assets/demo portable/assets/ -Recurse
       - name: Collect portable executables
