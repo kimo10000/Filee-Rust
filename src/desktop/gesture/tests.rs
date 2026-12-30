@@ -454,18 +454,18 @@ fn check_mp3(ffmpeg: &std::ffi::OsStr, cancel: bool) -> anyhow::Result<()> {
                         let output = mp3.clone();
                         let handle = hwnd as isize;
                         if !cancel {
-                        observer = Some(thread::spawn(move || {
-                            while !output.is_file() {
-                                assert!(Instant::now() < deadline);
-                                thread::sleep(Duration::from_millis(2));
-                            }
-                            let published = Instant::now();
-                            while IsWindowVisible(handle as HWND) != 0 {
-                                assert!(Instant::now() < deadline);
-                                thread::sleep(Duration::from_millis(2));
-                            }
-                            published.elapsed()
-                        }));
+                            observer = Some(thread::spawn(move || {
+                                while !output.is_file() {
+                                    assert!(Instant::now() < deadline);
+                                    thread::sleep(Duration::from_millis(2));
+                                }
+                                let published = Instant::now();
+                                while IsWindowVisible(handle as HWND) != 0 {
+                                    assert!(Instant::now() < deadline);
+                                    thread::sleep(Duration::from_millis(2));
+                                }
+                                published.elapsed()
+                            }));
                         }
                         target.Drop(&data, keys, point, &mut effect).unwrap();
                         assert_eq!(effect.0, DROPEFFECT_COPY.0);
@@ -509,7 +509,10 @@ fn check_mp3(ffmpeg: &std::ffi::OsStr, cancel: bool) -> anyhow::Result<()> {
     })?;
     println!("MP3 popup percentages (cancel={cancel}): {samples:?}");
     let click = clicked.expect("no measurable MP3 progress");
-    assert_eq!(source, crate::receipt::Receipt::record(&wav, &Settings::default())?);
+    assert_eq!(
+        source,
+        crate::receipt::Receipt::record(&wav, &Settings::default())?
+    );
     if cancel {
         let stop = finished.get().unwrap().duration_since(click);
         println!("Cancel click to worker exit and cleanup: {stop:?}");

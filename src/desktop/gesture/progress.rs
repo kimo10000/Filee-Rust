@@ -75,9 +75,10 @@ impl Job {
             face.caption = "Stopping…".into();
             face.progress = Some(Meter::Stopping);
         } else {
-            let measured = self.progress.percent(self.total).or_else(|| {
-                (self.total > 1).then(|| (100 * self.done / self.total) as u32)
-            });
+            let measured = self
+                .progress
+                .percent(self.total)
+                .or_else(|| (self.total > 1).then(|| (100 * self.done / self.total) as u32));
             if let Some(value) = measured {
                 let percent = value.min(99);
                 face.caption = format!("{percent}%");

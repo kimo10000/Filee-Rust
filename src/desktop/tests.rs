@@ -512,13 +512,24 @@ fn progress_button_paint_and_hit_area_match_at_multiple_scales() {
             progress: Some(Meter::Percent(47)),
             ..Default::default()
         };
+        for meter in [Meter::Stopping, Meter::Error, Meter::Busy(4)] {
+            view.progress = Some(meter);
+            assert_eq!(view.can_cancel(), matches!(meter, Meter::Busy(_)));
+            assert!(render(&view, SIZE as u32, &fonts).is_some());
+        }
+        view.progress = Some(Meter::Percent(47));
         for scale in [1., 1.25, 1.5, 2.] {
             let size = (SIZE * scale) as u32;
             let normal = render(&view, size, &fonts).unwrap();
             view.cancel_hot = true;
             let hot = render(&view, size, &fonts).unwrap();
             view.cancel_hot = false;
-            for (x, y, inside) in [(172., 197., true), (134., 207., true), (172., 172., false), (130., 193., false)] {
+            for (x, y, inside) in [
+                (172., 197., true),
+                (134., 207., true),
+                (172., 172., false),
+                (130., 193., false),
+            ] {
                 let px = (x * scale) as u32;
                 let py = (y * scale) as u32;
                 assert_eq!(cancel_hit(pos2(px as f32, py as f32) / scale), inside);

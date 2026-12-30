@@ -62,7 +62,14 @@ struct Member<'a, R> {
 }
 impl<'a, R> Member<'a, R> {
     fn new(reader: R, settings: &'a Settings, index: usize, count: usize, size: u64) -> Self {
-        Self { reader, settings, index: index as u64, count: count as u64, bytes: 0, size }
+        Self {
+            reader,
+            settings,
+            index: index as u64,
+            count: count as u64,
+            bytes: 0,
+            size,
+        }
     }
 }
 impl<R: Read> Read for Member<'_, R> {
@@ -72,7 +79,9 @@ impl<R: Read> Read for Member<'_, R> {
         self.bytes += n as u64;
         if self.size > 0 && self.settings.progress.enabled() {
             let fraction = u128::from(self.bytes.min(self.size)) * 10_000 / u128::from(self.size);
-            self.settings.progress.report(self.index * 10_000 + fraction as u64, self.count * 10_000);
+            self.settings
+                .progress
+                .report(self.index * 10_000 + fraction as u64, self.count * 10_000);
         }
         Ok(n)
     }
@@ -164,7 +173,14 @@ pub(crate) fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
                 let name = PathBuf::from(item.name());
                 let dir = item.is_dir();
                 let size = item.size();
-                unpack_one(root, &name, dir, Member::new(item, s, n, count, size), &mut left, s)?;
+                unpack_one(
+                    root,
+                    &name,
+                    dir,
+                    Member::new(item, s, n, count, size),
+                    &mut left,
+                    s,
+                )?;
                 s.progress.report(n as u64 + 1, count as u64);
             }
         }
@@ -242,7 +258,14 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
     }
     let list = if inputs.len() == 1 && ARCHIVES.contains(&from.as_str()) && from != to {
         let unpacked = work.join("contents");
-        unpack(first, &unpacked, &Settings { progress: Default::default(), ..s.clone() })?;
+        unpack(
+            first,
+            &unpacked,
+            &Settings {
+                progress: Default::default(),
+                ..s.clone()
+            },
+        )?;
         scan(&[unpacked], work, true, s)?
     } else {
         scan(inputs, work, false, s)?

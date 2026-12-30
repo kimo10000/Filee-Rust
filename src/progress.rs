@@ -80,6 +80,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cancelling_a_drop_keeps_finished_files_and_skips_the_queue() -> anyhow::Result<()> {
+        use crate::{Settings, batch, catalog::Engines};
+        let dir = tempfile::tempdir()?;
+        let sources = ["one.png", "two.png"].map(|name| dir.path().join(name));
+        for path in &sources {
+            image::RgbImage::new(16, 16).save(path)?;
+        }
+        let settings = Settings {
+            jobs: 1,
+            target: "jpg".into(),
+            progress: Progress::tracked(),
+            ..Default::default()
+        };
+        let items = batch::run(&sources, &settings, &Engines::default(), |i, result| {
+            assert_eq!(i, 0);
+            assert_eq!(result.state, "done");
+            assert_eq!(settings.progress.percent(2), Some(50));
+            settings.cancel.store(true, Relaxed);
+        })?;
+        assert_eq!(items.len(), 1);
+        assert!(sources.iter().all(|path| path.is_file()));
+        assert!(sources[0].with_extension("jpg").is_file());
+        assert!(!sources[1].with_extension("jpg").exists());
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 3);
+        Ok(())
+    }
+
+    #[test]
     fn combines_parallel_tasks_and_never_counts_a_sample_twice() {
         let batch = Progress::tracked();
         let a = batch.task();

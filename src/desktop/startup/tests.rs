@@ -81,7 +81,9 @@ fn sign_in_registration_round_trip_uses_only_the_test_key() -> Result<()> {
 // verification, launch the path read back from that key with no arguments.
 #[test]
 fn startup_checkbox_controls_the_tray_launcher() -> Result<()> {
-    use eframe::egui::{CentralPanel, Context as Gui, Event, Modifiers, PointerButton, RawInput, Shape};
+    use eframe::egui::{
+        CentralPanel, Context as Gui, Event, Modifiers, PointerButton, RawInput, Shape,
+    };
     let dir = tempfile::tempdir()?;
     let name = dir.path().file_name().unwrap().to_string_lossy();
     let subkey = HSTRING::from(format!(r"Software\Rile-UI-{name}").as_str());
@@ -103,35 +105,59 @@ fn startup_checkbox_controls_the_tray_launcher() -> Result<()> {
     let ctx = Gui::default();
     let mut control = Control::default();
     let mut draw = |events| {
-        ctx.run(RawInput { events, focused: true, ..Default::default() }, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
-                control.cached = Some(Registration::read(Key(subkey.clone()), target.clone()));
-                control.ui(ui);
-            });
-        })
+        ctx.run(
+            RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    control.cached = Some(Registration::read(Key(subkey.clone()), target.clone()));
+                    control.ui(ui);
+                });
+            },
+        )
     };
     assert_eq!(test.0.read()?, None);
     for enable in [true, false] {
         let frame = draw(vec![]);
-        let pos = frame.shapes.iter().find_map(|s| {
-            if let Shape::Text(t) = &s.shape && t.galley.text() == "Start with Windows" {
-                Some(t.pos + t.galley.size() * 0.5)
-            } else { None }
-        }).context("Missing startup checkbox")?;
+        let pos = frame
+            .shapes
+            .iter()
+            .find_map(|s| {
+                if let Shape::Text(t) = &s.shape
+                    && t.galley.text() == "Start with Windows"
+                {
+                    Some(t.pos + t.galley.size() * 0.5)
+                } else {
+                    None
+                }
+            })
+            .context("Missing startup checkbox")?;
         draw(vec![Event::PointerMoved(pos)]);
         for pressed in [true, false] {
-            draw(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::default() }]);
+            draw(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::default(),
+            }]);
         }
         let registered = test.0.read()?;
         assert_eq!(registered.as_ref(), enable.then_some(&target));
-        if installed.is_some() && let Some(exe) = registered {
+        if installed.is_some()
+            && let Some(exe) = registered
+        {
             let test_runner = std::env::current_exe()?.with_file_name("tray-test.exe");
             let status = std::process::Command::new(test_runner)
                 .arg("--nocapture")
                 .env("RILE_PACKAGED_EXE", exe)
                 .status()?;
             assert!(status.success());
-            println!("Registered launcher opened in tray, stayed hidden on relaunch and quit cleanly");
+            println!(
+                "Registered launcher opened in tray, stayed hidden on relaunch and quit cleanly"
+            );
         }
     }
     println!("Start with Windows checkbox enabled and removed the isolated startup entry");

@@ -991,11 +991,13 @@ fn agent(
                     ..Default::default()
                 })
             } else {
-                job.as_ref().and_then(|active| active.view(now)).map(|mut view| {
-                    view.cancel_hot = view.can_cancel()
-                        && popup::cancel_hit(bounds.position(cursor.x, cursor.y));
-                    view
-                })
+                job.as_ref()
+                    .and_then(|active| active.view(now))
+                    .map(|mut view| {
+                        view.cancel_hot = view.can_cancel()
+                            && popup::cancel_hit(bounds.position(cursor.x, cursor.y));
+                        view
+                    })
             };
             let visible = view.is_some();
             if let Err(error) = overlay.update(hwnd, bounds, view, opened, now) {

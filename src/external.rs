@@ -1,7 +1,6 @@
 //! Bundled or locally discovered applications. Invoke binaries by resolved path without a
 //! shell, and always stage their result before publishing it.
 mod timeline;
-pub(crate) use timeline::encode;
 use crate::{
     Settings,
     catalog::{AUDIO, Engines, Route, VIDEO, detect},
@@ -15,6 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+pub(crate) use timeline::encode;
 
 pub fn command(tool: &str, e: &Engines) -> Result<Command> {
     let path = e.0.get(tool).with_context(|| format!("Missing {tool}"))?;
@@ -54,7 +54,12 @@ pub fn run(cmd: Command, s: &Settings) -> Result<()> {
 pub fn monitored(cmd: Command, s: &Settings, tick: impl FnMut()) -> Result<fs::File> {
     monitor_log(cmd, s, tempfile::tempfile()?, tick)
 }
-fn monitor_log(mut cmd: Command, s: &Settings, mut log: fs::File, mut tick: impl FnMut()) -> Result<fs::File> {
+fn monitor_log(
+    mut cmd: Command,
+    s: &Settings,
+    mut log: fs::File,
+    mut tick: impl FnMut(),
+) -> Result<fs::File> {
     s.active()?;
     let name = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd

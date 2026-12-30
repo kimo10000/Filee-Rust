@@ -400,7 +400,11 @@ pub mod popup {
                 write!(svg, r#"<circle r="74" stroke="{accent}" stroke-width="6" fill="none" stroke-dasharray="{dash} 500" transform="rotate({angle})" stroke-linecap="round"/>"#).ok()?;
             }
             if v.can_cancel() {
-                let font = if matches!(meter, Meter::Percent(_)) { 30 } else { 17 };
+                let font = if matches!(meter, Meter::Percent(_)) {
+                    30
+                } else {
+                    17
+                };
                 text(&mut svg, 0., -11., font, fg, &v.caption);
                 text(&mut svg, 0., 10., 12, muted, &v.hint);
                 let (fill, ink) = match (v.cancel_hot, v.dark) {
@@ -444,7 +448,14 @@ pub mod popup {
             }
         }
         if !v.can_cancel() {
-            text(&mut svg, 0., -1., if v.progress.is_some() { 15 } else { 17 }, fg, &v.caption);
+            text(
+                &mut svg,
+                0.,
+                -1.,
+                if v.progress.is_some() { 15 } else { 17 },
+                fg,
+                &v.caption,
+            );
             text(&mut svg, 0., 21., 12, muted, &v.hint);
         }
         svg.push_str("</g></svg>");

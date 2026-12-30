@@ -323,7 +323,10 @@ pub fn convert(src: &Path, dst: &Path, s: &Settings) -> Result<()> {
         "json" => serde_json::to_string_pretty(&value)?,
         "jsonl" => {
             let mut lines = String::new();
-            let records = value.as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(&value));
+            let records = value
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(std::slice::from_ref(&value));
             for (i, v) in records.iter().enumerate() {
                 s.active()?;
                 s.progress.report(i as u64, records.len() as u64);

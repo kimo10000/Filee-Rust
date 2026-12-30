@@ -23,7 +23,13 @@ pub(super) fn write_7z(out: File, files: &Files, s: &Settings) -> Result<()> {
         let input = if entry.is_directory {
             None
         } else {
-            Some(Member::new(File::open(path)?, s, i, files.len(), entry.size))
+            Some(Member::new(
+                File::open(path)?,
+                s,
+                i,
+                files.len(),
+                entry.size,
+            ))
         };
         writer.push_archive_entry(entry, input)?;
         s.progress.report(i as u64 + 1, files.len() as u64);

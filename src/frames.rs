@@ -206,16 +206,15 @@ pub(crate) fn extract(src: &Path, work: &Path, s: &Settings, e: &Engines) -> Res
         dir
     };
     let mut cmd = external::command("ffmpeg", e)?;
-    cmd.current_dir(&dir)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-n",
-            "-protocol_whitelist",
-            "file,pipe",
-        ]);
+    cmd.current_dir(&dir).args([
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-n",
+        "-protocol_whitelist",
+        "file,pipe",
+    ]);
     if opts.start > 0. {
         cmd.arg("-ss").arg(format!("{:.6}", opts.start));
     }

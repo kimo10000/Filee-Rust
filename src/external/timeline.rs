@@ -21,14 +21,19 @@ fn span(seconds: Option<f64>, frames: Option<&Options>) -> Option<u64> {
 fn latest(text: &str, key: &str) -> Option<u64> {
     // Ignore a partial trailing record while the encoder is writing.
     let (complete, _) = text.rsplit_once('\n')?;
-    complete.lines().rev().find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
+    complete
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
 }
 
 fn duration(log: &mut fs::File) -> Option<f64> {
     log.rewind().ok()?;
     let mut header = Vec::new();
     log.take(128 * 1024).read_to_end(&mut header).ok()?;
-    String::from_utf8_lossy(&header).lines().find_map(frames::duration)
+    String::from_utf8_lossy(&header)
+        .lines()
+        .find_map(frames::duration)
 }
 
 pub(crate) fn encode(
@@ -60,7 +65,10 @@ pub(crate) fn encode(
         if meta.len() == length {
             return;
         }
-        if reader.seek(SeekFrom::Start(meta.len().saturating_sub(2048))).is_err() {
+        if reader
+            .seek(SeekFrom::Start(meta.len().saturating_sub(2048)))
+            .is_err()
+        {
             return;
         }
         let mut text = String::new();
@@ -72,7 +80,8 @@ pub(crate) fn encode(
             && let Some(n) = latest(&text, "frame=")
             && n > prior
         {
-            opts.completed.fetch_add((n - prior) as usize, Ordering::Relaxed);
+            opts.completed
+                .fetch_add((n - prior) as usize, Ordering::Relaxed);
             prior = n;
         }
         if measure {
@@ -98,7 +107,11 @@ mod tests {
         assert_eq!(latest("out_time_us=N/A\n", "out_time_us="), None);
         let duration = frames::duration("  Duration: 00:01:05.25, start: 0.0");
         assert_eq!(span(duration, None), Some(65_250_000));
-        let mut clip = Options { mode: Mode::Seconds, start: 60.25, ..Default::default() };
+        let mut clip = Options {
+            mode: Mode::Seconds,
+            start: 60.25,
+            ..Default::default()
+        };
         assert_eq!(span(duration, Some(&clip)), Some(5_000_000));
         clip.end = Some(62.5);
         assert_eq!(span(duration, Some(&clip)), Some(2_250_000));

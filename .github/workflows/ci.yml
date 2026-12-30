@@ -44,27 +44,7 @@ jobs:
       - name: Test the native popup, percentage, cancellation and sign-in checkbox
         run: |
           cargo +stable fmt --all
-          @'
-          from pathlib import Path
-          p = Path('src/desktop/gesture/tests.rs')
-          s = p.read_text().replace('assert_eq!(face.caption, format!("{n}%"));', '''assert_eq!(face.caption, format!("{n}%"));
-                                      if !cancel && (30..90).contains(&n) && !std::path::Path::new("progress.png").exists() {
-                                          let icon = popup::render(face,688,&popup::fonts()).unwrap();
-                                          let cropped = icon.clone_rect(resvg::tiny_skia::IntRect::from_xywh(160,160,368,368).unwrap()).unwrap();
-                                          image::save_buffer("progress.png",cropped.data(),368,368,image::ColorType::Rgba8).unwrap();
-                                      }''')
-          p.write_text(s)
-          '@ | python
           cargo +stable test --locked --lib -- --nocapture
-      - name: Capture the running progress circle
-        if: always()
-        run: |
-          if (Test-Path progress.png) {
-            $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/progress.png"))
-            for ($i=0; $i -lt $png.Length; $i+=1000) {
-              Write-Host "PROGRESS_PNG $($png.Substring($i,[Math]::Min(1000,$png.Length-$i)))"
-            }
-          }
       - name: Lint the new release
         if: always()
         run: cargo +stable clippy --locked --all-targets -- -D warnings
