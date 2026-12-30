@@ -80,6 +80,19 @@ rile convert photo.heic --to avif --quality 85
   </tr>
 </table>
 
+## Code signing policy
+
+Rile's Windows installers are not signed yet. After approval by the SignPath Foundation, releases will be signed under this policy:
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [@kimo10000](https://github.com/kimo10000)
+- Approvers: [@kimo10000](https://github.com/kimo10000)
+
+Releases are built from source with GitHub Actions. Signing requests are approved manually per release.
+
+Privacy policy: files are converted locally and are not uploaded. The installed Windows app checks GitHub for updates every six hours by default; this can be turned off in settings. Optional engines are downloaded from GitHub only when the user approves. Rile contains no telemetry.
+
 ## Source and credits
 
 This implementation was written in Rust using [Filee](https://github.com/KnifeLemon/Filee/tree/9b9653ccd1a894c733f452b8b487d6acc26b9ea5) as a behavioral reference. It is an independent project. The Filee MIT notice is retained in LICENSE. The bundled DejaVu font license is in assets/DejaVu-LICENSE.txt. Dependency notices are in THIRD-PARTY-NOTICES.txt.
