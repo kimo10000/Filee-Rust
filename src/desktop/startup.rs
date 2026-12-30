@@ -56,14 +56,26 @@ struct Check {
 
 impl Check {
     fn load(standalone: bool) -> Result<Self> {
-        Self::read(Key(RUN.into()), launcher(std::env::current_exe()?, standalone), &Key(APPROVED.into()))
+        Self::read(
+            Key(RUN.into()),
+            launcher(std::env::current_exe()?, standalone),
+            &Key(APPROVED.into()),
+        )
     }
 
     fn read(key: Key, target: PathBuf, approval: &Key) -> Result<Self> {
-        let current = key.read().context("Cannot read the Windows startup entry")?;
+        let current = key
+            .read()
+            .context("Cannot read the Windows startup entry")?;
         if let Some(old) = &current {
-            ensure!(old.path == target || old.path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(LAUNCHER)),
-                "Another app uses the Rile startup entry. It was left unchanged.");
+            ensure!(
+                old.path == target
+                    || old
+                        .path
+                        .file_name()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(LAUNCHER)),
+                "Another app uses the Rile startup entry. It was left unchanged."
+            );
         }
         Ok(Self {
             available: target.is_file(),
@@ -80,31 +92,66 @@ impl Check {
         let repair = Some(Register(true));
         let (title, detail, fix) = match &self.current {
             _ if !self.available => (
-                "Launcher missing", "Fix opens the download page. Run the full installer to restore Rile.", Some(Installer)),
-            None => ("Off", "Fix turns on tray startup for this Windows account.", repair),
+                "Launcher missing",
+                "Fix opens the download page. Run the full installer to restore Rile.",
+                Some(Installer),
+            ),
+            None => (
+                "Off",
+                "Fix turns on tray startup for this Windows account.",
+                repair,
+            ),
             Some(e) if e.path != self.target => (
-                "Another copy is registered", "Fix switches startup to this copy of Rile.", repair),
+                "Another copy is registered",
+                "Fix switches startup to this copy of Rile.",
+                repair,
+            ),
             Some(e) if e.launch == Launch::Home => (
-                "Startup opens Home", "Fix starts Rile quietly in the tray at sign-in.", repair),
+                "Startup opens Home",
+                "Fix starts Rile quietly in the tray at sign-in.",
+                repair,
+            ),
             _ if self.approval == Approval::Disabled => (
-                "Disabled in Windows", "Fix opens Startup apps. Turn on Rile there, then check again.", Some(Windows)),
+                "Disabled in Windows",
+                "Fix opens Startup apps. Turn on Rile there, then check again.",
+                Some(Windows),
+            ),
             _ if self.approval == Approval::Unknown => (
-                "Check Windows permission", "Fix opens Startup apps so you can check if Rile is enabled.", Some(Windows)),
+                "Check Windows permission",
+                "Fix opens Startup apps so you can check if Rile is enabled.",
+                Some(Windows),
+            ),
             Some(e) if e.launch == Launch::Tray => (
-                "Older startup entry", "Fix keeps tray startup and adds launch verification for the next sign-in.", repair),
+                "Older startup entry",
+                "Fix keeps tray startup and adds launch verification for the next sign-in.",
+                repair,
+            ),
             _ if self.session.launch == Launch::SignIn => (
-                "Startup command active", "This copy is running with the registered sign-in command.", None),
-            _ => ("Ready for sign-in", "Check again after signing in, before starting Rile yourself.", None),
+                "Startup command active",
+                "This copy is running with the registered sign-in command.",
+                None,
+            ),
+            _ => (
+                "Ready for sign-in",
+                "Check again after signing in, before starting Rile yourself.",
+                None,
+            ),
         };
         Status { title, detail, fix }
     }
 
     fn apply(&self, action: Action) -> Result<()> {
         match action {
-            Action::Register(enabled) => self.key.change(self.current.as_ref(), enabled.then_some(self.target.as_path())),
+            Action::Register(enabled) => self.key.change(
+                self.current.as_ref(),
+                enabled.then_some(self.target.as_path()),
+            ),
             Action::Check => Ok(()),
             Action::Windows => open("ms-settings:startupapps"),
-            Action::Installer => open(concat!("https://github.com/kimo10000/Rile/releases/tag/v",env!("CARGO_PKG_VERSION"))),
+            Action::Installer => open(concat!(
+                "https://github.com/kimo10000/Rile/releases/tag/v",
+                env!("CARGO_PKG_VERSION")
+            )),
         }
     }
 }
@@ -113,11 +160,21 @@ impl Check {
 // of the Run key or a command typed by the user.
 fn open(uri: &str) -> Result<()> {
     use std::ptr::{null, null_mut};
-    use windows_sys::{Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}, w};
+    use windows_sys::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        w,
+    };
     let link = windows_core::HSTRING::from(uri);
     // SAFETY: the UTF-16 verb and target remain valid until the call returns.
     let result = unsafe {
-        ShellExecuteW(null_mut(),w!("open"),link.as_ptr(),null(),null(),SW_SHOWNORMAL)
+        ShellExecuteW(
+            null_mut(),
+            w!("open"),
+            link.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
     };
     ensure!(result as isize > 32, "Windows could not open {uri}.");
     Ok(())
@@ -146,69 +203,118 @@ impl Control {
         let mut action = None;
         let warning = if t.dark { rgb(0xffca80) } else { rgb(0x8e4800) };
         let ok = if t.dark { rgb(0x78e5c6) } else { rgb(0x09664f) };
-        Frame::NONE.fill(t.field).corner_radius(10.).inner_margin(11).show(ui, |ui| {
-            let check = cached.as_ref().ok();
-            let mut enabled = check.is_some_and(|c| c.current.is_some());
-            let status = check.map(Check::status);
-            ui.horizontal(|ui| {
-                if ui.add_enabled(check.is_some_and(|c| c.available || enabled),
-                    eframe::egui::Checkbox::new(&mut enabled, "Start with Windows")).changed() {
-                    action = Some(Action::Register(enabled));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(fix) = status.as_ref().and_then(|s| s.fix)
-                        && ui.add_sized([56.,28.], Button::new(RichText::new("Fix").color(t.on_accent()).font(bold(13.)))
-                            .fill(t.accent).corner_radius(7.)).clicked() {
-                        action = Some(fix);
-                    }
-                    if ui.add_sized([90.,28.], Button::new(RichText::new("Check now").color(t.fg))
-                        .fill(t.panel).stroke((1.,t.line)).corner_radius(7.)).clicked() {
-                        action = Some(Action::Check);
-                    }
-                });
-            });
-            if let (Some(check), Some(status)) = (check, status) {
-                let color = if status.fix.is_none() { ok } else if enabled || !check.available { warning } else { t.sub };
+        Frame::NONE
+            .fill(t.field)
+            .corner_radius(10.)
+            .inner_margin(11)
+            .show(ui, |ui| {
+                let check = cached.as_ref().ok();
+                let mut enabled = check.is_some_and(|c| c.current.is_some());
+                let status = check.map(Check::status);
                 ui.horizontal(|ui| {
-                    let label = ui.label(RichText::new(status.title).font(bold(13.)).color(color));
-                    if let Some(old) = &check.current {
-                        label.on_hover_text(old.path.display().to_string());
+                    if ui
+                        .add_enabled(
+                            check.is_some_and(|c| c.available || enabled),
+                            eframe::egui::Checkbox::new(&mut enabled, "Start with Windows"),
+                        )
+                        .changed()
+                    {
+                        action = Some(Action::Register(enabled));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(&check.session.checked).small().color(t.sub));
-                    });
-                });
-                ui.small(status.detail);
-                ui.separator();
-                let session = match check.session.launch {
-                    Launch::SignIn => "Sign-in command",
-                    Launch::Tray => "Tray launch",
-                    Launch::Home => "App launch",
-                };
-                ui.horizontal_wrapped(|ui| {
-                    ui.small(format!("Windows boot ≈ {}    ·    Rile started {}", check.session.boot, check.session.started));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("This session · {session}")).small().color(t.sub));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.link(RichText::new("Windows startup apps").small().color(t.accent)).clicked() {
-                            action = Some(Action::Windows);
+                        if let Some(fix) = status.as_ref().and_then(|s| s.fix)
+                            && ui
+                                .add_sized(
+                                    [56., 28.],
+                                    Button::new(
+                                        RichText::new("Fix").color(t.on_accent()).font(bold(13.)),
+                                    )
+                                    .fill(t.accent)
+                                    .corner_radius(7.),
+                                )
+                                .clicked()
+                        {
+                            action = Some(fix);
+                        }
+                        if ui
+                            .add_sized(
+                                [90., 28.],
+                                Button::new(RichText::new("Check now").color(t.fg))
+                                    .fill(t.panel)
+                                    .stroke((1., t.line))
+                                    .corner_radius(7.),
+                            )
+                            .clicked()
+                        {
+                            action = Some(Action::Check);
                         }
                     });
                 });
-            } else if let Err(e) = cached.as_ref() {
-                ui.colored_label(warning, format!("{e:#}"));
-                if ui.link("Windows startup apps").clicked() {
-                    action = Some(Action::Windows);
+                if let (Some(check), Some(status)) = (check, status) {
+                    let color = if status.fix.is_none() {
+                        ok
+                    } else if enabled || !check.available {
+                        warning
+                    } else {
+                        t.sub
+                    };
+                    ui.horizontal(|ui| {
+                        let label =
+                            ui.label(RichText::new(status.title).font(bold(13.)).color(color));
+                        if let Some(old) = &check.current {
+                            label.on_hover_text(old.path.display().to_string());
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(&check.session.checked).small().color(t.sub));
+                        });
+                    });
+                    ui.small(status.detail);
+                    ui.separator();
+                    let session = match check.session.launch {
+                        Launch::SignIn => "Sign-in command",
+                        Launch::Tray => "Tray launch",
+                        Launch::Home => "App launch",
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small(format!(
+                            "Windows boot ≈ {}    ·    Rile started {}",
+                            check.session.boot, check.session.started
+                        ));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("This session · {session}"))
+                                .small()
+                                .color(t.sub),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .link(
+                                    RichText::new("Windows startup apps")
+                                        .small()
+                                        .color(t.accent),
+                                )
+                                .clicked()
+                            {
+                                action = Some(Action::Windows);
+                            }
+                        });
+                    });
+                } else if let Err(e) = cached.as_ref() {
+                    ui.colored_label(warning, format!("{e:#}"));
+                    if ui.link("Windows startup apps").clicked() {
+                        action = Some(Action::Windows);
+                    }
                 }
-            }
-        });
+            });
         if let Some(action) = action {
             self.error = match cached {
                 Ok(check) => check.apply(action),
                 Err(_) if action == Action::Windows => open("ms-settings:startupapps"),
                 Err(_) => Ok(()),
-            }.err().map(|e| format!("{e:#}"));
+            }
+            .err()
+            .map(|e| format!("{e:#}"));
             self.cached = None;
             ui.ctx().request_repaint();
         }

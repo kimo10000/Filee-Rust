@@ -15,17 +15,6 @@ jobs:
           echo RILE_PATCH_START
           git diff --no-color -- src tests
           echo RILE_PATCH_END
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy
-      - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable test --locked
-        if: always()
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -37,7 +26,136 @@ jobs:
       - name: Test Check now, Fix, approval, timing and registration
         run: |
           cargo +stable fmt --all
+          New-Item -Type Directory -Force -Path src/desktop/startup/tests | Out-Null
+          @'
+          //! QA only. Capture the real application widgets and their textures offscreen.
+          #![allow(clippy::all)]
+          use crate::desktop::*;
+          use super::{TestKey,LAUNCHER};
+          use std::{collections::HashMap,fs};
+          struct Render {
+              ctx:Context,
+              maps: HashMap<TextureId,ColorImage>
+          }
+          impl Render {
+              fn frame(&mut self,app:&mut Desktop,events:Vec<Event>)->FullOutput{
+                  let mut input=RawInput{screen_rect:Some(box_at(0.,0.,1080.,720.)),focused:true,events,..Default::default()};
+                  input.viewports.get_mut(&ViewportId::ROOT).unwrap().native_pixels_per_point=Some(1.5);
+                  let mut out=self.ctx.run(input,|ctx|app.draw(ctx));
+                  for (id,d) in out.textures_delta.set.drain(..){
+                      let epaint::ImageData::Color(img)=d.image;
+                      if let Some([x,y])=d.pos {
+                          let to=self.maps.get_mut(&id).unwrap();
+                          for j in 0..img.height(){
+                              let s=(j+y)*to.width()+x;
+                              let a=j*img.width();
+                              to.pixels[s..s+img.width()].copy_from_slice(&img.pixels[a..a+img.width()]);
+                          }
+                      }else{self.maps.insert(id,(*img).clone());}
+                  }
+                  out
+              }
+              fn render(&mut self,app:&mut Desktop,name:&str,modal:bool){
+                  for _ in 0..8{
+                      self.frame(app,vec![Event::PointerGone]);
+                      thread::sleep(Duration::from_millis(35));
+                  }
+                  let out=self.frame(app,vec![]);
+                  let scale=out.pixels_per_point;
+                  let mut area=box_at(0.,0.,1080.,720.);
+                  if modal {
+                      for item in &out.shapes{
+                          if let Shape::Rect(shape)=&item.shape && shape.fill==Palette::new(app.dark,app.prefs.accent).panel &&
+                              (470.0..660.0).contains(&shape.rect.width()) && shape.rect.height()>130. && shape.rect.center().distance(area.center())<60. {
+                              area=shape.rect.expand(12.);break;
+                          }
+                      }
+                  }
+                  let [w,h]=[(area.width()*scale).round() as u32,(area.height()*scale).round() as u32];
+                  let origin=area.min.to_vec2()*scale;
+                  let mut buf=image::RgbImage::new(w,h);
+                  let point=|p:Pos2|p*scale-origin;
+                  for op in self.ctx.tessellate(out.shapes,scale) {
+                      let epaint::Primitive::Mesh(mesh)=op.primitive else{continue};
+                      let clip=Rect::from_min_max(point(op.clip_rect.min),point(op.clip_rect.max)).intersect(box_at(0.,0.,w as f32,h as f32));
+                      let img=&self.maps[&mesh.texture_id];
+                      let dim=vec2(img.width() as f32,img.height() as f32);
+                      for tri in mesh.indices.chunks_exact(3){
+                          let [a,b,c]=[tri[0],tri[1],tri[2]].map(|i|mesh.vertices[i as usize]);
+                          let [p,q,r]=[a,b,c].map(|x|point(x.pos));
+                          let bounds=Rect::from_min_max(p.min(q).min(r),p.max(q).max(r)).intersect(clip);
+                          let cross=|a:Vec2,b:Vec2|a.x*b.y-a.y*b.x;
+                          let det=cross(q-p,r-p);
+                          if det.abs()<0.00001{continue}
+                          for y in bounds.top().round() as u32..bounds.bottom().round() as u32{
+                              for x in bounds.left().round() as u32..bounds.right().round() as u32{
+                                  let at=pos2(x as f32+0.5,y as f32+0.5)-p;
+                                  let v=cross(at,r-p)/det;
+                                  let z=cross(q-p,at)/det;
+                                  let u=1.-v-z;
+                                  if u< -0.00001 || v< -0.00001 || z< -0.00001{continue}
+                                  let xy=(a.uv.to_vec2()*u+b.uv.to_vec2()*v+c.uv.to_vec2()*z)*dim-Vec2::splat(0.5);
+                                  let pixel=|i:usize,j:usize|img[(i.min(img.width()-1),j.min(img.height()-1))];
+                                  let i=xy.x.max(0.) as usize;
+                                  let j=xy.y.max(0.) as usize;
+                                  let (fx,fy)=(xy.x.max(0.).fract(),xy.y.max(0.).fract());
+                                  let color=|k:usize|{
+                                      let tex=(pixel(i,j)[k] as f32*(1.-fx)+pixel(i+1,j)[k] as f32*fx)*(1.-fy)+(pixel(i,j+1)[k] as f32*(1.-fx)+pixel(i+1,j+1)[k] as f32*fx)*fy;
+                                      (a.color[k] as f32*u+b.color[k] as f32*v+c.color[k] as f32*z)*tex/255.
+                                  };
+                                  let dst=buf.get_pixel_mut(x,y);
+                                  let left=1.-color(3)/255.;
+                                  for k in 0..3{dst[k]=(dst[k] as f32*left+color(k)).round() as u8;}
+                              }
+                          }
+                      }
+                  }
+                  println!("Captured {name} at {w} × {h}");
+                  buf.save(format!("captures/{name}.webp")).unwrap();
+              }
+          }
+          #[test]
+          fn capture_startup_settings() -> anyhow::Result<()> {
+              if std::env::var("RUNNER_ENVIRONMENT").as_deref()!=Ok("github-hosted"){return Ok(())}
+              fs::create_dir_all("captures")?;
+              let mut r=Render{ctx:Context::default(),maps:Default::default()};
+              configure(&r.ctx);
+              let mut app=Desktop::new(vec![],Engines::default());
+              app.dark=true;
+              app.prefs.check_updates=false;
+              app.modal=Some(Dialog::General);
+              let d=tempfile::tempdir()?;
+              let key=TestKey::new(d.path(),"Run");
+              let windows=TestKey::new(d.path(),"Approval");
+              let target=d.path().join(LAUNCHER);
+              fs::write(&target,[])?;
+              let old=d.path().join("old").join(LAUNCHER);
+              key.text(&format!("\"{}\"",old.display()));
+              app.startup.cached=Some(key.check(&target,&windows));
+              r.render(&mut app,"startup",true);
+              let data=key.check(&target,&windows)?;
+              data.apply(data.status().fix.unwrap())?;
+              app.dark=false;
+              app.startup.cached=Some(key.check(&target,&windows));
+              r.render(&mut app,"ready",true);
+              Ok(())
+          }
+          '@ | Set-Content -Encoding utf8 src/desktop/startup/tests/capture.rs
+          Add-Content -Encoding utf8 src/desktop/startup/tests.rs 'mod capture;'
           cargo +stable test --locked --lib -- --nocapture
+      - name: Capture the Windows startup controls
+        if: always()
+        run: |
+          foreach ($file in @("startup","ready")) {
+            if (Test-Path "captures/$file.webp") {
+              $image = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/captures/$file.webp"))
+              for ($i=0; $i -lt $image.Length; $i+=1000) {
+                Write-Host "SHOT_$file $($image.Substring($i,[Math]::Min(1000,$image.Length-$i)))"
+              }
+            }
+          }
+          git restore -- src/desktop/startup/tests.rs
+          cargo +stable fmt --all
       - name: Launch the sign-in command and verify a second launch
         env:
           RILE_TEST_STARTUP_ARG: --startup

@@ -65,8 +65,14 @@ fn parse(wide: &[u16]) -> Result<Entry> {
     let [first, rest @ .., 0] = wide else {
         anyhow::bail!("Unexpected Rile startup entry.");
     };
-    ensure!(*first == quote && !rest.contains(&0), "Unrecognized startup command. Entry left unchanged.");
-    let end = rest.iter().position(|v| *v == quote).context("Missing closing quote in startup entry.")?;
+    ensure!(
+        *first == quote && !rest.contains(&0),
+        "Unrecognized startup command. Entry left unchanged."
+    );
+    let end = rest
+        .iter()
+        .position(|v| *v == quote)
+        .context("Missing closing quote in startup entry.")?;
     let path = PathBuf::from(OsString::from_wide(&rest[..end]));
     ensure!(path.is_absolute(), "Invalid Rile startup path.");
     let args = &rest[end + 1..];
@@ -118,16 +124,25 @@ impl Key {
         let mut size = data.len() as u32;
         // SAFETY: all input strings are terminated. Size is in bytes.
         let code = unsafe {
-            RegGetValueW(HKEY_CURRENT_USER, self.0.as_ptr(), VALUE,
-                RRF_RT_REG_BINARY, null_mut(), data.as_mut_ptr().cast(), &mut size)
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                self.0.as_ptr(),
+                VALUE,
+                RRF_RT_REG_BINARY,
+                null_mut(),
+                data.as_mut_ptr().cast(),
+                &mut size,
+            )
         };
         match code {
             ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Approval::Default,
-            ERROR_SUCCESS if size == 12 => match u32::from_le_bytes([data[0], data[1], data[2], data[3]]) {
-                2 | 6 => Approval::Enabled,
-                3 | 7 => Approval::Disabled,
-                _ => Approval::Unknown,
-            },
+            ERROR_SUCCESS if size == 12 => {
+                match u32::from_le_bytes([data[0], data[1], data[2], data[3]]) {
+                    2 | 6 => Approval::Enabled,
+                    3 | 7 => Approval::Disabled,
+                    _ => Approval::Unknown,
+                }
+            }
             _ => Approval::Unknown,
         }
     }
@@ -164,7 +179,11 @@ impl Key {
             return Err(io::Error::from_raw_os_error(result as i32).into());
         }
         ensure!(
-            self.read()? == after.map(|path| Entry { path: path.to_owned(), launch: Launch::SignIn }),
+            self.read()?
+                == after.map(|path| Entry {
+                    path: path.to_owned(),
+                    launch: Launch::SignIn
+                }),
             "Windows did not keep the startup change."
         );
         Ok(())

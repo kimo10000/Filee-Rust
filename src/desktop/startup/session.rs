@@ -33,9 +33,15 @@ fn local(value: FILETIME) -> Option<SYSTEMTIME> {
 }
 
 fn stamp(value: FILETIME) -> String {
-    local(value).map_or_else(|| "Unavailable".into(), |t| {
-        format!("{:04}-{:02}-{:02}  {:02}:{:02}", t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute)
-    })
+    local(value).map_or_else(
+        || "Unavailable".into(),
+        |t| {
+            format!(
+                "{:04}-{:02}-{:02}  {:02}:{:02}",
+                t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+            )
+        },
+    )
 }
 
 impl Session {
@@ -55,7 +61,16 @@ impl Session {
         // slots are distinct and live for the entire call.
         let (elapsed, ok) = unsafe {
             GetSystemTimeAsFileTime(&mut now);
-            (GetTickCount64(), GetProcessTimes(GetCurrentProcess(), &mut created, &mut exit, &mut kernel, &mut user))
+            (
+                GetTickCount64(),
+                GetProcessTimes(
+                    GetCurrentProcess(),
+                    &mut created,
+                    &mut exit,
+                    &mut kernel,
+                    &mut user,
+                ),
+            )
         };
         let ticks = (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime);
         let start = ticks.saturating_sub(elapsed.saturating_mul(10_000));
@@ -63,9 +78,19 @@ impl Session {
             dwHighDateTime: (start >> 32) as u32,
             dwLowDateTime: start as u32,
         });
-        let checked = local(now).map_or_else(|| "Just checked".into(), |t| {
-            format!("Checked {:02}:{:02}:{:02}", t.wHour,t.wMinute,t.wSecond)
-        });
-        Self { launch, boot, started: if ok != 0 { stamp(created) } else { "Unavailable".into() }, checked }
+        let checked = local(now).map_or_else(
+            || "Just checked".into(),
+            |t| format!("Checked {:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond),
+        );
+        Self {
+            launch,
+            boot,
+            started: if ok != 0 {
+                stamp(created)
+            } else {
+                "Unavailable".into()
+            },
+            checked,
+        }
     }
 }
