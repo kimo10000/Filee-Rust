@@ -65,12 +65,13 @@ jobs:
                   let mut area=box_at(0.,0.,1080.,720.);
                   if modal {
                       for item in &out.shapes{
-                          if let Shape::Rect(shape)=&item.shape && shape.fill==Palette::new(app.dark,app.prefs.accent).panel &&
-                              (470.0..660.0).contains(&shape.rect.width()) && shape.rect.height()>130. && shape.rect.center().distance(area.center())<60. {
-                              area=shape.rect.expand(12.);break;
+                          if let Shape::Rect(shape)=&item.shape && shape.fill==Palette::new(app.dark,app.prefs.accent).field &&
+                              (410.0..480.0).contains(&shape.rect.width()) && shape.rect.height()>130. && shape.rect.height()<240. {
+                              area=Rect::from_min_max(shape.rect.min-vec2(12.,29.),shape.rect.max+vec2(12.,11.));break;
                           }
                       }
                   }
+                  assert!(area.width()<515.);
                   let [w,h]=[(area.width()*scale).round() as u32,(area.height()*scale).round() as u32];
                   let origin=area.min.to_vec2()*scale;
                   let mut buf=image::RgbImage::new(w,h);

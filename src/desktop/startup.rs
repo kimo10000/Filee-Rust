@@ -133,7 +133,7 @@ impl Check {
             ),
             _ => (
                 "Ready for sign-in",
-                "Check again after signing in, before starting Rile yourself.",
+                "After signing in, open Settings from the Rile tray icon.",
                 None,
             ),
         };
@@ -212,6 +212,9 @@ impl Control {
                 let mut enabled = check.is_some_and(|c| c.current.is_some());
                 let status = check.map(Check::status);
                 ui.horizontal(|ui| {
+                    let inactive = &mut ui.visuals_mut().widgets.inactive;
+                    inactive.bg_fill = t.panel;
+                    inactive.bg_stroke = (1., t.sub).into();
                     if ui
                         .add_enabled(
                             check.is_some_and(|c| c.available || enabled),
@@ -230,6 +233,7 @@ impl Control {
                                         RichText::new("Fix").color(t.on_accent()).font(bold(13.)),
                                     )
                                     .fill(t.accent)
+                                    .stroke(eframe::egui::Stroke::NONE)
                                     .corner_radius(7.),
                                 )
                                 .clicked()
