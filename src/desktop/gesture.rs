@@ -178,7 +178,7 @@ fn shell_paths(object: &IDataObject) -> WinResult<Vec<PathBuf>> {
         Ok(paths)
     }
 }
-fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
+pub(super) fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
     let format = file_format();
     let mut paths = vec![];
     // SAFETY: OLE owns the incoming object. Request only CF_HDROP in an
@@ -216,7 +216,7 @@ fn files(data: &Ref<'_, IDataObject>) -> Vec<PathBuf> {
     }
     paths
 }
-fn accept(out: *mut DROPEFFECT, ok: bool) -> bool {
+pub(super) fn accept(out: *mut DROPEFFECT, ok: bool) -> bool {
     // SAFETY: supplied by OLE as an in/out parameter for this callback.
     if let Some(effect) = unsafe { out.as_mut() } {
         *effect = if ok && effect.0 & DROPEFFECT_COPY.0 != 0 {
@@ -542,6 +542,7 @@ impl Tray {
                     let show = matches!(
                         &event,
                         Notice::Open(false)
+                            | Notice::Explorer(_)
                             | Notice::Settings
                             | Notice::ShowUpdate
                             | Notice::Need(_)
@@ -640,6 +641,7 @@ fn agent(
         let target: IDropTarget = Target(drag_tx, zone.clone()).into();
         let handle = windows::Win32::Foundation::HWND(hwnd);
         let mut ole_ready = false;
+        let mut explorer: Option<explorer::Server> = None;
         let mut health = Health {
             icon: false,
             drop_error: Some(String::new()),
@@ -751,6 +753,13 @@ fn agent(
                     Err(mpsc::TryRecvError::Empty) => break,
                 }
             }
+            if let Some(server) = &explorer {
+                for paths in server.selections.try_iter() {
+                    if !paths.is_empty() {
+                        notify(Notice::Explorer(paths));
+                    }
+                }
+            }
             let now = Instant::now();
             if let Some(update) = notifier.poll(prefs.check_updates) {
                 if health.icon {
@@ -771,7 +780,10 @@ fn agent(
                     } else {
                         OleInitialize(None)
                     };
-                    ole_ready = init.is_ok();
+                    if !ole_ready && init.is_ok() {
+                        explorer = explorer::Server::for_tray();
+                        ole_ready = true;
+                    }
                     health.drop_error = init
                         .and_then(|()| RegisterDragDrop(handle, &target))
                         .err()
@@ -1044,6 +1056,7 @@ fn agent(
         if health.drop_error.is_none() {
             let _ = RevokeDragDrop(handle);
         }
+        drop(explorer);
         drop(target);
         DestroyWindow(hwnd);
         if ole_ready {

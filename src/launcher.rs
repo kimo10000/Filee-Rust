@@ -18,8 +18,30 @@ fn main() -> std::process::ExitCode {
     use rile::{catalog::Engines, desktop};
     use std::{path::PathBuf, process::ExitCode};
 
-    let files = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    match desktop::launch(files, Engines::discover()) {
+    let files: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // The update step must also work in silent installs with no window,
+    // engine discovery, tray host or error dialogs.
+    if files.len() == 1 && files[0] == std::path::Path::new("--migrate-startup") {
+        return match desktop::migrate_startup() {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
+    // COM appends -Embedding to the registered local server command.
+    let launch = if files
+        .first()
+        .is_some_and(|p| p == std::path::Path::new("--explorer"))
+    {
+        desktop::explorer_files().and_then(|paths| {
+            if paths.is_empty() {
+                return Ok(());
+            }
+            desktop::open(paths, Engines::discover())
+        })
+    } else {
+        desktop::launch(files, Engines::discover())
+    };
+    match launch {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             use windows_sys::{Win32::UI::WindowsAndMessaging::*, w};

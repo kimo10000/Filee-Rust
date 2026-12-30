@@ -2,6 +2,12 @@
 
 [← Back to README](README.md)
 
+## New in v0.4.8
+
+- **Convert with Rile** opens one batch list for the files you select in File Explorer. On Windows 11, use **Show more options**. Setup adds this command for your account without administrator rights and removes it on uninstall.
+- **Start with Windows** automatically upgrades the older tray command during an in-place update. Startup stays off if you turned it off in Rile or Windows. Another copy’s entry and unrecognized commands stay unchanged. [Verify your next sign-in](docs/guide.md#check-windows-startup).
+- **Updating from v0.4.7** uses a smaller incremental download and keeps existing engines. The full installer also supports the startup upgrade.
+
 ## New in v0.4.7
 
 **Check and fix Windows startup** in **Settings → General → Startup and tray**. Choose **Check now** to see which copy is registered and how Rile opened. If a repair is available, the panel explains what **Fix** will do.

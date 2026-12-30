@@ -6,7 +6,7 @@ jobs:
   build:
     if: >-
       !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.7 for Windows from run '))
+        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.8 for Windows from run '))
     env:
       # Favor small Windows updates while preserving every conversion feature.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && 's' || '2' }}
@@ -88,8 +88,9 @@ jobs:
   engines:
     if: >-
       github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.7 for Windows')
+      github.event_name == 'push' && (github.ref == 'refs/heads/release/v0.4.8' ||
+      (github.ref == 'refs/heads/main' &&
+      startsWith(github.event.head_commit.message, 'Release Rile v0.4.8 for Windows')))
     uses: ./.github/workflows/engines.yml
 
   package-setup:
@@ -132,8 +133,9 @@ jobs:
     if: >-
       !cancelled() && github.event.repository.id == 1514474391 &&
       github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
-      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.7 for Windows from run '))
+      ((github.ref == 'refs/heads/release/v0.4.8' && needs.package-setup.result == 'success') ||
+      (github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
+      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.8 for Windows from run '))))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -203,12 +205,15 @@ jobs:
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
-      - name: Verify full installation or incremental upgrade from v0.4.6 with all engines
+      - name: Verify full installation or incremental upgrade from v0.4.7 with all engines
         run: python packaging/verify_setup.py ${{ matrix.os == 'windows-2025' && '--upgrade' || '' }}
 
   publish-setup:
     needs: [release-inputs, verify-setup]
-    if: ${{ !cancelled() && needs.release-inputs.result == 'success' && needs.verify-setup.result == 'success' }}
+    # Release branches can build and verify installers, never publish them.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.release-inputs.result == 'success' && needs.verify-setup.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -258,9 +263,9 @@ jobs:
             fi
           done
           python3 packaging/release_notes.py > notes.md
-          gh release create v0.4.7 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.6" \
+          gh release create v0.4.8 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.7" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.7 for Windows · Check and fix Windows startup" \
+            --title "Rile v0.4.8 for Windows · Convert from Explorer and keep Windows startup working" \
             --notes-file notes.md
 
   verify-downloads:
@@ -293,7 +298,7 @@ jobs:
       - name: Verify both public assets and perform a live incremental update
         run: |
           foreach ($file in (Get-ChildItem -File "Rile-*-Windows-x64-*.exe")) {
-            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.7/$($file.Name)"
+            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.8/$($file.Name)"
             curl.exe --fail --location --retry 4 --retry-all-errors --output $file.FullName $url
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

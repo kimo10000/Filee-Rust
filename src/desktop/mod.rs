@@ -1,6 +1,10 @@
 mod art;
 mod dialogs;
 mod engines;
+#[cfg(windows)]
+mod explorer;
+#[cfg(windows)]
+pub use explorer::explorer_files;
 #[cfg(not(windows))]
 mod floating;
 #[cfg(windows)]
@@ -12,6 +16,8 @@ mod preferences;
 mod quick;
 #[cfg(windows)]
 mod startup;
+#[cfg(windows)]
+pub use startup::migrate_startup;
 mod state;
 #[cfg(windows)]
 mod updates;

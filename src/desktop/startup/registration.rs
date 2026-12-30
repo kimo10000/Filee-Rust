@@ -147,6 +147,27 @@ impl Key {
         }
     }
 
+    // Never call the general Fix action during an update. It can enable
+    // startup, replace a different copy or open Windows Settings.
+    pub fn migrate_legacy(&self, target: &Path, approval: &Key) -> Result<bool> {
+        let Some(old) = self.read()? else {
+            return Ok(false);
+        };
+        if old.launch != Launch::Tray
+            || !old
+                .path
+                .as_os_str()
+                .eq_ignore_ascii_case(target.as_os_str())
+            || !matches!(approval.approval(), Approval::Default | Approval::Enabled)
+        {
+            return Ok(false);
+        }
+        // change rechecks the value immediately before writing and verifies
+        // the new command. Missing files and overlong commands fail safely.
+        self.change(Some(&old), Some(target))?;
+        Ok(true)
+    }
+
     pub fn change(&self, before: Option<&Entry>, after: Option<&Path>) -> Result<()> {
         ensure!(
             self.read()?.as_ref() == before,

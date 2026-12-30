@@ -1,5 +1,6 @@
 //! Diagnose this account's sign-in command separately from the running app.
-//! Repairs always require an explicit click and never edit StartupApproved.
+//! Only an existing, enabled legacy command can be migrated by Setup.
+//! Neither manual repairs nor updates edit StartupApproved.
 mod registration;
 mod session;
 #[cfg(test)]
@@ -14,6 +15,19 @@ use std::path::PathBuf;
 
 pub(super) const ARG: &str = "--startup";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Setup invokes this on the new launcher before reopening Home. Only the
+/// running executable can become the target. No path comes from arguments.
+pub fn migrate_startup() -> Result<bool> {
+    let target = launcher(std::env::current_exe()?, true);
+    ensure!(
+        target
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(LAUNCHER)),
+        "Unexpected desktop launcher name."
+    );
+    Key(RUN.into()).migrate_legacy(&target, &Key(APPROVED.into()))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Launch {
