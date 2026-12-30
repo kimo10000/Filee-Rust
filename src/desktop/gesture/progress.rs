@@ -1,6 +1,7 @@
 //! Only a running conversion owns the progress window. The final output
 //! releases it before history delivery or worker teardown can delay the tray.
 use super::*;
+use popup::Meter;
 use std::sync::atomic::AtomicBool;
 
 const SHOW_AFTER: Duration = Duration::from_millis(300);
@@ -8,6 +9,7 @@ const SHOW_AFTER: Duration = Duration::from_millis(300);
 pub(super) struct Job {
     updates: Receiver<Update>,
     cancel: Arc<AtomicBool>,
+    progress: crate::Progress,
     face: View,
     show_at: Option<Instant>,
     total: usize,
@@ -24,7 +26,9 @@ impl Job {
         prefs: &Profile,
         engines: &Engines,
     ) -> Self {
-        let settings = prefs.quick(target);
+        let mut settings = prefs.quick(target);
+        let progress = crate::Progress::tracked();
+        settings.progress = progress.clone();
         let cancel = settings.cancel.clone();
         let window = hwnd as isize;
         let updates = quick::worker_with_wake(paths, settings, engines.clone(), move || {
@@ -34,6 +38,7 @@ impl Job {
         });
         Self {
             updates,
+            progress,
             cancel,
             face: View {
                 dark: prefs.dark,
@@ -49,7 +54,7 @@ impl Job {
         }
     }
 
-    pub fn cancel(self) {
+    pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
@@ -66,12 +71,28 @@ impl Job {
             return None;
         }
         let mut face = self.face.clone();
-        face.caption = if self.total == 1 {
-            "Converting".into()
+        if self.cancel.load(Ordering::Relaxed) {
+            face.caption = "Stopping…".into();
+            face.progress = Some(Meter::Stopping);
         } else {
-            format!("{} / {}", self.done, self.total)
-        };
-        face.progress = Some((100 * self.done / self.total) as u32);
+            let measured = self
+                .progress
+                .percent(self.total)
+                .or_else(|| (self.total > 1).then(|| (100 * self.done / self.total) as u32));
+            if let Some(value) = measured {
+                let percent = value.min(99);
+                face.caption = format!("{percent}%");
+                face.progress = Some(Meter::Percent(percent));
+            } else {
+                // Unknown duration or an engine with no progress signal.
+                let step = now.duration_since(self.show_at?).as_millis() / 100;
+                face.caption = "Working…".into();
+                face.progress = Some(Meter::Busy((step % 12) as u8));
+            }
+            if self.total > 1 && self.total < 1000 {
+                face.hint = format!("{} · {}/{}", face.hint, self.done, self.total);
+            }
+        }
         Some(face)
     }
 
@@ -122,6 +143,7 @@ mod tests {
         let job = Job {
             updates,
             cancel: Arc::default(),
+            progress: crate::Progress::tracked(),
             face: View::default(),
             show_at: None,
             total: 0,
@@ -155,11 +177,11 @@ mod tests {
             let shown = now + SHOW_AFTER;
             let face = job.view(shown).unwrap();
             if total == 1 {
-                assert_eq!(face.caption, "Converting");
+                assert!(matches!(face.progress, Some(Meter::Busy(_))));
             } else {
                 assert!(tx.send(saved()).is_ok());
                 assert!(!job.poll(shown, hide, &|_| assert!(!hidden.get())));
-                assert_eq!(job.view(shown).unwrap().caption, "1 / 2");
+                assert_eq!(job.view(shown).unwrap().caption, "50%");
             }
             assert!(tx.send(saved()).is_ok());
             assert!(!job.poll(shown, hide, &|_| assert!(hidden.get())));
@@ -170,6 +192,30 @@ mod tests {
             assert!(job.poll(later, hide, &|_| unreachable!()));
             assert!(!job.report_error() && job.view(later).is_none());
         }
+    }
+
+    #[test]
+    fn progress_is_measured_and_cancel_stops_the_worker() {
+        let (tx, mut job) = channel();
+        let now = Instant::now();
+        let later = now + SHOW_AFTER;
+        let worker = job.progress.task();
+        let stop = job.cancel.clone();
+        assert!(tx.send(Update::Started(1)).is_ok());
+        assert!(!job.poll(now, || {}, &|_| {}));
+        worker.report(37, 100);
+        let view = job.view(later).unwrap();
+        assert_eq!(view.caption, "37%");
+        assert_eq!(view.progress, Some(Meter::Percent(37)));
+        assert!(view.can_cancel());
+        worker.report(100, 100);
+        assert_eq!(job.view(later).unwrap().caption, "99%");
+        job.cancel();
+        assert!(stop.load(Ordering::Relaxed));
+        assert!(!job.view(later).unwrap().can_cancel());
+        assert!(tx.send(Update::Done(Err("Cancelled".into()))).is_ok());
+        assert!(job.poll(later, || {}, &|_| {}));
+        assert!(!job.report_error() && job.view(later).is_none());
     }
 
     #[test]

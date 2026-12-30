@@ -8,9 +8,10 @@ pub(super) struct Overlay {
     fonts: resvg::usvg::Options<'static>,
     frames: popup::Frames,
     surface: Option<Surface>,
-    last: Option<View>,
+    pub(super) last: Option<View>,
     opened: Instant,
     alpha: u8,
+    pressed: bool,
 }
 
 impl Overlay {
@@ -23,10 +24,37 @@ impl Overlay {
             last: None,
             opened: Instant::now(),
             alpha: 0,
+            pressed: false,
         }
     }
 
+    fn release(&mut self, hwnd: HWND) {
+        // SAFETY: capture belongs to this thread. Never release another
+        // window's capture, including a subsequent Explorer drag.
+        if std::mem::take(&mut self.pressed) && unsafe { GetCapture() == hwnd } {
+            unsafe { ReleaseCapture() };
+        }
+    }
+
+    pub fn button(&mut self, hwnd: HWND, event: u32, coords: LPARAM) -> bool {
+        let inside = self.last.as_ref().is_some_and(View::can_cancel)
+            && self.surface.as_ref().is_some_and(|surface| {
+                let x = coords as i16 as f32;
+                let y = (coords >> 16) as i16 as f32;
+                popup::cancel_hit(pos2(x, y) * (popup::SIZE / surface.size as f32))
+            });
+        let clicked = event == WM_LBUTTONUP && self.pressed && inside;
+        self.release(hwnd);
+        if event == WM_LBUTTONDOWN && inside {
+            self.pressed = true;
+            // SAFETY: local non-activating popup, only during a Cancel press.
+            unsafe { SetCapture(hwnd) };
+        }
+        clicked
+    }
+
     pub fn hide(&mut self, hwnd: HWND) {
+        self.release(hwnd);
         if self.surface.take().is_some() {
             self.zone.set(Bounds::default(), &[]);
             // SAFETY: the owning thread calls this for its own popup.

@@ -6,7 +6,7 @@ jobs:
   build:
     if: >-
       !(github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.5 for Windows from run '))
+        startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.6 for Windows from run '))
     env:
       # Favor small Windows updates while preserving every conversion feature.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ matrix.os == 'windows-latest' && 's' || '2' }}
@@ -87,7 +87,7 @@ jobs:
     if: >-
       github.event.repository.id == 1514474391 && github.repository_owner == 'kimo10000' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'Release Rile v0.4.5 for Windows')
+      startsWith(github.event.head_commit.message, 'Release Rile v0.4.6 for Windows')
     uses: ./.github/workflows/engines.yml
 
   package-setup:
@@ -131,7 +131,7 @@ jobs:
       !cancelled() && github.event.repository.id == 1514474391 &&
       github.repository_owner == 'kimo10000' && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && (needs.package-setup.result == 'success' ||
-      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.5 for Windows from run '))
+      startsWith(github.event.head_commit.message, 'Reverify Rile v0.4.6 for Windows from run '))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -201,7 +201,7 @@ jobs:
           run-id: ${{ needs.release-inputs.outputs.run }}
           name: Rile-engine-packs
           path: packs
-      - name: Verify full installation or incremental upgrade from v0.4.4 with all engines
+      - name: Verify full installation or incremental upgrade from v0.4.5 with all engines
         run: python packaging/verify_setup.py ${{ matrix.os == 'windows-2025' && '--upgrade' || '' }}
 
   publish-setup:
@@ -256,9 +256,9 @@ jobs:
             fi
           done
           python3 packaging/release_notes.py > notes.md
-          gh release create v0.4.5 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.4" \
+          gh release create v0.4.6 "$full#Full installer for Windows x64" "$patch#Incremental update from v0.4.5" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Rile v0.4.5 for Windows · Faster progress popup dismissal" \
+            --title "Rile v0.4.6 for Windows · Live conversion progress and cancellation" \
             --notes-file notes.md
 
   verify-downloads:
@@ -291,7 +291,7 @@ jobs:
       - name: Verify both public assets and perform a live incremental update
         run: |
           foreach ($file in (Get-ChildItem -File "Rile-*-Windows-x64-*.exe")) {
-            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.5/$($file.Name)"
+            $url = "https://github.com/kimo10000/Rile/releases/download/v0.4.6/$($file.Name)"
             curl.exe --fail --location --retry 4 --retry-all-errors --output $file.FullName $url
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

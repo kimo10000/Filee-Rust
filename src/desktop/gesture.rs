@@ -60,6 +60,7 @@ const RECOVER: u32 = WM_APP + 21;
 const CTRL_PRESS: u32 = WM_APP + 22;
 const CTRL_MOVE: u32 = WM_APP + 23;
 const RELEASE: u32 = WM_APP + 24;
+const BUTTON: u32 = WM_APP + 25;
 static TASKBAR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 fn window_title() -> Vec<u16> {
@@ -318,6 +319,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 PostMessageW(hwnd, ACTION, if (wp >> 16) as i16 > 0 { 3 } else { 4 }, 0);
                 0
             }
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE => {
+                PostMessageW(hwnd, BUTTON, msg as usize, lp);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
             WM_CLOSE => {
                 if IsWindowVisible(hwnd) == 0 {
@@ -563,7 +568,7 @@ impl Tray {
                         ctx.request_repaint();
                     }
                 };
-                if let Err(error) = agent(rx, commands, notify, |_, _| mouse::sample()) {
+                if let Err(error) = agent(rx, commands, notify, |_, _, _| mouse::sample()) {
                     notify(Notice::AgentStopped(format!("{error:#}")));
                 }
                 let _ = finished.send(());
@@ -586,7 +591,7 @@ fn agent(
     rx: Receiver<(Profile, Engines)>,
     commands: Receiver<()>,
     notify: impl Fn(Notice),
-    mut sample: impl FnMut(HWND, &IDropTarget) -> quick::Pointer,
+    mut sample: impl FnMut(HWND, &IDropTarget, Option<&View>) -> quick::Pointer,
 ) -> anyhow::Result<()> {
     let (mut prefs, mut engines) = rx.recv()?;
     let (drag_tx, drag_rx) = mpsc::channel();
@@ -663,7 +668,13 @@ fn agent(
             let mut manual = commands.try_recv().is_ok();
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if msg.message == RECOVER {
+                if msg.message == BUTTON && msg.hwnd == hwnd {
+                    if overlay.button(hwnd, msg.wParam as u32, msg.lParam)
+                        && let Some(active) = &job
+                    {
+                        active.cancel();
+                    }
+                } else if msg.message == RECOVER {
                     health.icon = false;
                     next_retry = Instant::now();
                 } else if matches!(msg.message, PRESS | CTRL_PRESS | CTRL_MOVE | RELEASE) {
@@ -790,7 +801,7 @@ fn agent(
                 preview_until = Some(now + Duration::from_secs(20));
             }
             let mut input = if enabled || preview_until.is_some() || job.is_some() {
-                sample(hwnd, &target)
+                sample(hwnd, &target, overlay.last.as_ref())
             } else {
                 quick::Pointer::default()
             };
@@ -968,6 +979,7 @@ fn agent(
                         "Esc to close".into()
                     },
                     progress: None,
+                    cancel_hot: false,
                 })
             } else if error_until.is_some_and(|until| now < until) {
                 Some(View {
@@ -975,11 +987,17 @@ fn agent(
                     accent: prefs.accent,
                     caption: "Error".into(),
                     hint: "See history".into(),
-                    progress: Some(100),
+                    progress: Some(popup::Meter::Error),
                     ..Default::default()
                 })
             } else {
-                job.as_ref().and_then(|active| active.view(now))
+                job.as_ref()
+                    .and_then(|active| active.view(now))
+                    .map(|mut view| {
+                        view.cancel_hot = view.can_cancel()
+                            && popup::cancel_hit(bounds.position(cursor.x, cursor.y));
+                        view
+                    })
             };
             let visible = view.is_some();
             if let Err(error) = overlay.update(hwnd, bounds, view, opened, now) {

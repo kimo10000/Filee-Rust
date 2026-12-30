@@ -52,8 +52,10 @@ pub fn read(path: &Path, s: &Settings) -> Result<String> {
     let doc = Pdf::new(fs::read(path)?).map_err(|e| anyhow::anyhow!("Cannot decode PDF: {e:?}"))?;
     let cache = pdf::InterpreterCache::new();
     let mut out = String::new();
-    for n in crate::pdf::selection(s.pages.as_deref(), doc.pages().len())? {
+    let selection = crate::pdf::selection(s.pages.as_deref(), doc.pages().len())?;
+    for (index, &n) in selection.iter().enumerate() {
         s.active()?;
+        s.progress.report(index as u64, selection.len() as u64);
         let page = &doc.pages()[n - 1];
         let (w, h) = page.render_dimensions();
         let mut ctx = pdf::Context::new(

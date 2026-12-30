@@ -107,6 +107,7 @@ pub fn load(src: &Path, s: &Settings) -> Result<DynamicImage> {
         img.apply_orientation(orient);
         img
     };
+    s.active()?;
     if let Some([x, y, u, v]) = s.crop {
         let (w, h) = (img.width() as f32, img.height() as f32);
         let left = (x * w).floor() as u32;
@@ -124,6 +125,7 @@ pub fn load(src: &Path, s: &Settings) -> Result<DynamicImage> {
         270 => img.rotate270(),
         _ => img,
     };
+    s.active()?;
     let max = if s.target == "ico" { 256 } else { u32::MAX };
     let (w, h) = (
         s.width.unwrap_or(max).min(max),

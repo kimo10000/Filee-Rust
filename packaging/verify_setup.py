@@ -122,6 +122,19 @@ def snapshot(folder):
             and f.relative_to(folder).parts[0] != "licenses" and (s := f.stat())}
 
 
+def check_startup(app, version):
+    print(f"Checking Start with Windows for the installed v{version} launcher.", flush=True)
+    # Exercise the checkbox against a disposable registry key. The resulting
+    # launcher command is checked by tray-test.exe, including a second start.
+    startup = subprocess.run(
+        [ROOT / "engine-test.exe", "startup_checkbox_controls_the_tray_launcher", "--nocapture"],
+        timeout=90, stdout=subprocess.PIPE, env=dict(os.environ, RILE_TEST_STARTUP=str(app)),
+    )
+    print(startup.stdout.decode("utf-8", "replace"), flush=True)
+    startup.check_returncode()
+    require(b"Registered launcher opened in tray" in startup.stdout, "Missing startup or tray test")
+
+
 def check_install(work, live, upgrade):
     dest = work / "Rile installed تحويل"
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Rile.lnk"
@@ -140,6 +153,7 @@ def check_install(work, live, upgrade):
         old = base_installer(work)
         subprocess.run([old, *QUIET, f"/DIR={dest}"], timeout=240, check=True)
         require(registration()["DisplayVersion"] == BASE_VERSION, "Wrong starting version")
+        check_startup(dest / "rile-desktop.exe", BASE_VERSION)
         if not live:
             # An incompatible source must fail before the first replacement.
             victim = dest / "rile.exe"
@@ -212,17 +226,21 @@ def check_install(work, live, upgrade):
     sizes(dest)
     version = subprocess.check_output([dest / "rile.exe", "--version"], timeout=30)
     require(VERSION.encode() in version, f"Wrong CLI version {version!r}")
-    subprocess.run([ROOT / "tray-test.exe", "--nocapture"], check=True, timeout=90,
-                   env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
+    check_startup(app, VERSION)
     if upgrade:
         require(before == snapshot(dest / "engines"), "Upgrade rewrote installed engine files")
         print(f"Upgraded {BASE_VERSION} to {VERSION}. All {len(before)} engine files unchanged.", flush=True)
     else:
         check_engines(dest, work, live)
     # Exercise the actual Windows drop target with the installed FFmpeg.
-    subprocess.run([ROOT / "engine-test.exe", "hosted_mp3_progress_closes_on_publication",
-                    "--nocapture"], check=True, timeout=120,
-                   env=dict(os.environ, RILE_TEST_FFMPEG=str(dest / "engines/ffmpeg/bin/ffmpeg.exe")))
+    progress = subprocess.run(
+        [ROOT / "engine-test.exe", "hosted_mp3_progress_closes_on_publication", "--nocapture"],
+        timeout=120, stdout=subprocess.PIPE,
+        env=dict(os.environ, RILE_TEST_FFMPEG=str(dest / "engines/ffmpeg/bin/ffmpeg.exe")),
+    )
+    print(progress.stdout.decode("utf-8", "replace"), flush=True)
+    progress.check_returncode()
+    require(b"Cancel click to worker exit and cleanup" in progress.stdout, "Missing MP3 cancel test")
     subprocess.run([sys.executable, ROOT / "packaging/check_windows.py", dest], check=True,
                    timeout=900)
     # Uninstall must leave unrelated files alone, including files added after setup.

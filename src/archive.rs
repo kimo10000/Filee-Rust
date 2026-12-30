@@ -50,6 +50,43 @@ fn valid(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+// Include the current member's real read position in an entry-based
+// percentage. Keep the extraction budget independent of progress metadata.
+struct Member<'a, R> {
+    reader: R,
+    settings: &'a Settings,
+    index: u64,
+    count: u64,
+    bytes: u64,
+    size: u64,
+}
+impl<'a, R> Member<'a, R> {
+    fn new(reader: R, settings: &'a Settings, index: usize, count: usize, size: u64) -> Self {
+        Self {
+            reader,
+            settings,
+            index: index as u64,
+            count: count as u64,
+            bytes: 0,
+            size,
+        }
+    }
+}
+impl<R: Read> Read for Member<'_, R> {
+    fn read(&mut self, data: &mut [u8]) -> std::io::Result<usize> {
+        self.settings.active().map_err(std::io::Error::other)?;
+        let n = self.reader.read(data)?;
+        self.bytes += n as u64;
+        if self.size > 0 && self.settings.progress.enabled() {
+            let fraction = u128::from(self.bytes.min(self.size)) * 10_000 / u128::from(self.size);
+            self.settings
+                .progress
+                .report(self.index * 10_000 + fraction as u64, self.count * 10_000);
+        }
+        Ok(n)
+    }
+}
+
 fn copy(
     mut input: impl Read,
     mut output: impl Write,
@@ -93,6 +130,7 @@ pub(crate) fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
     let mut left = LIMIT;
     let file = File::open(src)?;
     let kind = detect(src);
+    let size = file.metadata()?.len();
     match kind.as_str() {
         "7z" => extended::read_7z(file, root, s)?,
         "rar" => extended::read_rar(src, root, s)?,
@@ -100,12 +138,13 @@ pub(crate) fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
             root,
             Path::new(src.file_stem().context("Missing stem")?),
             false,
-            MultiGzDecoder::new(file),
+            MultiGzDecoder::new(Member::new(file, s, 0, 1, size)),
             &mut left,
             s,
         )?,
         "tar" | "tar.gz" => {
-            let stream: Box<dyn Read> = if kind == "tar" {
+            let file = Member::new(file, s, 0, 1, size);
+            let stream: Box<dyn Read + '_> = if kind == "tar" {
                 Box::new(file)
             } else {
                 Box::new(MultiGzDecoder::new(file))
@@ -126,11 +165,23 @@ pub(crate) fn unpack(src: &Path, root: &Path, s: &Settings) -> Result<()> {
         _ => {
             let mut zip = ZipArchive::new(file)?;
             ensure!(zip.len() <= ENTRIES, "Archive has too many entries");
-            for n in 0..zip.len() {
+            let count = zip.len();
+            for n in 0..count {
+                s.active()?;
                 let item = zip.by_index(n)?;
                 ensure!(!item.is_symlink(), "Archive links are unsupported");
                 let name = PathBuf::from(item.name());
-                unpack_one(root, &name, item.is_dir(), item, &mut left, s)?;
+                let dir = item.is_dir();
+                let size = item.size();
+                unpack_one(
+                    root,
+                    &name,
+                    dir,
+                    Member::new(item, s, n, count, size),
+                    &mut left,
+                    s,
+                )?;
+                s.progress.report(n as u64 + 1, count as u64);
             }
         }
     }
@@ -182,9 +233,10 @@ fn scan(inputs: &[PathBuf], work: &Path, strip_top: bool, s: &Settings) -> Resul
 fn tar<W: Write>(out: W, files: &Files, s: &Settings) -> Result<W> {
     let mut builder = tar::Builder::new(out);
     builder.follow_symlinks(false);
-    for (p, name) in files {
+    for (i, (p, name)) in files.iter().enumerate() {
         s.active()?;
-        builder.append_path_with_name(p, name)?
+        builder.append_path_with_name(p, name)?;
+        s.progress.report(i as u64 + 1, files.len() as u64);
     }
     Ok(builder.into_inner()?)
 }
@@ -198,13 +250,22 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
     if to == "gz" {
         let mut gz = GzEncoder::new(File::create(dst)?, Compression::default());
         let mut left = u64::MAX;
-        copy(File::open(first)?, &mut gz, &mut left, s)?;
+        let input = File::open(first)?;
+        let size = input.metadata()?.len();
+        copy(Member::new(input, s, 0, 1, size), &mut gz, &mut left, s)?;
         gz.finish()?;
         return Ok(());
     }
     let list = if inputs.len() == 1 && ARCHIVES.contains(&from.as_str()) && from != to {
         let unpacked = work.join("contents");
-        unpack(first, &unpacked, s)?;
+        unpack(
+            first,
+            &unpacked,
+            &Settings {
+                progress: Default::default(),
+                ..s.clone()
+            },
+        )?;
         scan(&[unpacked], work, true, s)?
     } else {
         scan(inputs, work, false, s)?
@@ -225,18 +286,19 @@ pub fn convert(inputs: &[PathBuf], dst: &Path, work: &Path, s: &Settings) -> Res
             let mut zip = ZipWriter::new(out);
             let opts = SimpleFileOptions::default();
             let mut total = u64::MAX;
-            for (p, name) in list {
+            let count = list.len();
+            for (index, (p, name)) in list.into_iter().enumerate() {
                 s.active()?;
                 let filename = extended::name(&name)?;
                 if p.is_dir() {
                     zip.add_directory(filename, opts)?
                 } else {
-                    zip.start_file(
-                        filename,
-                        opts.large_file(p.metadata()?.len() >= u32::MAX as u64),
-                    )?;
-                    copy(File::open(p)?, &mut zip, &mut total, s)?
+                    let size = p.metadata()?.len();
+                    zip.start_file(filename, opts.large_file(size >= u32::MAX as u64))?;
+                    let member = Member::new(File::open(p)?, s, index, count, size);
+                    copy(member, &mut zip, &mut total, s)?
                 }
+                s.progress.report(index as u64 + 1, count as u64);
             }
             zip.finish()?;
         }

@@ -59,9 +59,12 @@ Download one EXE. For manual installation, quit Rile from the tray and run the m
 
 ### What changed
 
-- **The progress circle closes as soon as the last result is ready.** The circle disappears before Rile updates History.
-- **Quick conversions skip the circle.** After 300 ms, a single conversion shows “Converting” and the target format. Batches show the completed count.
-- **Esc hides progress while the conversion continues.** During a drag, Esc still cancels the drop. Open Home or History to find the result.
+<img src="https://raw.githubusercontent.com/kimo10000/Rile/v{VERSION}/docs/images/progress.png" width="184" alt="MP3 conversion at 31% with a Cancel button">
+
+- **Follow the percentage in the floating circle.** Rile measures audio and video by processed media time. Batches give each job equal weight. A spinning ring indicates that progress is unavailable.
+- **Click Cancel to stop a conversion.** Rile stops work on the drop, skips queued files and clears unfinished output. Originals and completed files stay in place.
+- **Press Esc to keep converting in the background.** The circle still skips quick jobs and closes when the last result is ready.
+- **Start with Windows** now has an installation test that checks the checkbox, the tray launch and disabling startup. Enable it in **Settings → General**.
 
 [Using Ctrl + drag](https://github.com/kimo10000/Rile#drop-a-file-on-a-format) · [Screenshots](https://github.com/kimo10000/Rile#screenshots)
 

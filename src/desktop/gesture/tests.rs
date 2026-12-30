@@ -92,7 +92,7 @@ fn windows_agent_shows_wheel_and_handles_tray_callback() -> anyhow::Result<()> {
         _ => {}
     };
     let mut window = null_mut();
-    agent(rx, mpsc::channel().1, notify, |hwnd, _| {
+    agent(rx, mpsc::channel().1, notify, |hwnd, _, _| {
         window = hwnd;
         tick += 1;
         let mut pointer = quick::Pointer {
@@ -242,7 +242,7 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
         _ => {}
     };
     let deadline = Instant::now() + Duration::from_secs(15);
-    agent(rx, mpsc::channel().1, notify, |hwnd, target| {
+    agent(rx, mpsc::channel().1, notify, |hwnd, target, _| {
         assert!(
             Instant::now() < deadline,
             "conversion timeout at step {tick}"
@@ -348,15 +348,20 @@ fn ctrl_drag_miss_stays_in_tray_and_next_drag_accepts_a_delayed_drop() -> anyhow
 // Shell data with simulated pointer samples, leaving the system mouse alone.
 #[test]
 fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
-    use std::cell::Cell;
-    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
-    use windows_core::HSTRING;
-
     let Some(ffmpeg) = std::env::var_os("RILE_TEST_FFMPEG") else {
         return Ok(());
     };
     assert_eq!(std::env::var("RUNNER_ENVIRONMENT")?, "github-hosted");
     let _exclusive = INPUT_TEST.lock().unwrap();
+    check_mp3(&ffmpeg, false)?;
+    check_mp3(&ffmpeg, true)
+}
+
+fn check_mp3(ffmpeg: &std::ffi::OsStr, cancel: bool) -> anyhow::Result<()> {
+    use std::cell::Cell;
+    use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
+    use windows_core::HSTRING;
+
     let temp = tempfile::tempdir()?;
     let wav = temp.path().join("tone.wav");
     let mp3 = wav.with_extension("mp3");
@@ -377,6 +382,7 @@ fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
         ])
         .arg(&wav);
     crate::external::run(synth, &Settings::default())?;
+    let source = crate::receipt::Receipt::record(&wav, &Settings::default())?;
     let (tx, rx) = mpsc::channel();
     let prefs = Profile {
         check_updates: false,
@@ -388,8 +394,14 @@ fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
     let finished = Cell::new(None::<Instant>);
     let notify = |notice| match notice {
         Notice::Item(out) => {
-            assert!(!out.failed(), "{out:?}");
-            assert!(mp3.is_file() && wav.is_file());
+            if cancel {
+                assert_eq!(out.state, "cancelled", "{out:?}");
+                assert!(out.outputs.is_empty() && !mp3.exists());
+            } else {
+                assert!(!out.failed(), "{out:?}");
+                assert!(mp3.is_file());
+            }
+            assert!(wav.is_file());
             // SAFETY: the tray owns this HWND for the duration of the callback.
             assert_eq!(
                 unsafe { IsWindowVisible(window.get()) },
@@ -404,9 +416,10 @@ fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
     };
     let deadline = Instant::now() + Duration::from_secs(45);
     let mut tick = 0;
-    let mut saw_progress = false;
+    let mut samples = Vec::new();
+    let mut clicked = None;
     let mut observer = None;
-    agent(rx, mpsc::channel().1, notify, |hwnd, target| {
+    agent(rx, mpsc::channel().1, notify, |hwnd, target, view| {
         assert!(Instant::now() < deadline, "MP3 drop timeout at step {tick}");
         window.set(hwnd);
         tick += 1;
@@ -440,18 +453,20 @@ fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
                     } else {
                         let output = mp3.clone();
                         let handle = hwnd as isize;
-                        observer = Some(thread::spawn(move || {
-                            while !output.is_file() {
-                                assert!(Instant::now() < deadline);
-                                thread::sleep(Duration::from_millis(2));
-                            }
-                            let published = Instant::now();
-                            while IsWindowVisible(handle as HWND) != 0 {
-                                assert!(Instant::now() < deadline);
-                                thread::sleep(Duration::from_millis(2));
-                            }
-                            published.elapsed()
-                        }));
+                        if !cancel {
+                            observer = Some(thread::spawn(move || {
+                                while !output.is_file() {
+                                    assert!(Instant::now() < deadline);
+                                    thread::sleep(Duration::from_millis(2));
+                                }
+                                let published = Instant::now();
+                                while IsWindowVisible(handle as HWND) != 0 {
+                                    assert!(Instant::now() < deadline);
+                                    thread::sleep(Duration::from_millis(2));
+                                }
+                                published.elapsed()
+                            }));
+                        }
                         target.Drop(&data, keys, point, &mut effect).unwrap();
                         assert_eq!(effect.0, DROPEFFECT_COPY.0);
                     }
@@ -462,15 +477,50 @@ fn hosted_mp3_progress_closes_on_publication() -> anyhow::Result<()> {
                         if end.elapsed() > Duration::from_millis(400) {
                             drop(sender.take());
                         }
-                    } else {
-                        saw_progress |= IsWindowVisible(hwnd) != 0;
+                    } else if let Some(face) = view
+                        && let Some(popup::Meter::Percent(n)) = face.progress
+                    {
+                        assert_ne!(IsWindowVisible(hwnd), 0);
+                        assert_eq!(face.caption, format!("{n}%"));
+                        assert!(face.can_cancel() && n < 100);
+                        assert!(samples.last().is_none_or(|prior| *prior <= n));
+                        if samples.last() != Some(&n) {
+                            samples.push(n);
+                        }
+                        if clicked.is_none() && n > 0 {
+                            let mut r = RECT::default();
+                            assert_ne!(GetClientRect(hwnd, &mut r), 0);
+                            let center = r.right / 2;
+                            let y = r.bottom * 207 / 344;
+                            let button = ((y << 16) | center) as isize;
+                            let outside = ((center << 16) | center) as isize;
+                            // On the successful pass press on the button and
+                            // release outside it, which must leave the job running.
+                            assert_ne!(PostMessageW(hwnd, WM_LBUTTONDOWN, 1, button), 0);
+                            let release = if cancel { button } else { outside };
+                            assert_ne!(PostMessageW(hwnd, WM_LBUTTONUP, 0, release), 0);
+                            clicked = Some(Instant::now());
+                        }
                     }
                 }
             }
         }
         pointer
     })?;
-    assert!(saw_progress && finished.get().is_some());
+    println!("MP3 popup percentages (cancel={cancel}): {samples:?}");
+    let click = clicked.expect("no measurable MP3 progress");
+    assert_eq!(
+        source,
+        crate::receipt::Receipt::record(&wav, &Settings::default())?
+    );
+    if cancel {
+        let stop = finished.get().unwrap().duration_since(click);
+        println!("Cancel click to worker exit and cleanup: {stop:?}");
+        assert!(stop < Duration::from_secs(4));
+        assert_eq!(std::fs::read_dir(temp.path())?.count(), 1);
+        return Ok(());
+    }
+    assert!(samples.len() > 1 && finished.get().is_some());
     let delay = observer.unwrap().join().unwrap();
     println!("MP3 output observed to popup hidden: {delay:?}");
     assert!(delay < Duration::from_millis(500));
