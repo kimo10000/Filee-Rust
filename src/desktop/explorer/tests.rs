@@ -46,6 +46,7 @@ fn invoke(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
         });
         wait.recv_timeout(Duration::from_secs(10))?;
         OleInitialize(None)?;
+        let start = Instant::now();
         let sent = (|| -> Result<()> {
             let target: IDropTarget = CoCreateInstance(&class, None, CLSCTX_LOCAL_SERVER)?;
             if paths.is_empty() {
@@ -60,7 +61,10 @@ fn invoke(paths: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
         })();
         OleUninitialize();
         sent?;
-        Ok(server.join().unwrap()?)
+        let files = server.join().unwrap()?;
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+        Ok(files)
     }
 }
 

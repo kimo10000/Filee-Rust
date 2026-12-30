@@ -21,16 +21,36 @@ use windows::Win32::{
     },
 };
 use windows_core::{BOOL, GUID, IUnknown, Interface, Ref, Result};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
-    PeekMessageW, QS_ALLINPUT, TranslateMessage, WM_QUIT,
+    PeekMessageW, PostThreadMessageW, QS_ALLINPUT, TranslateMessage, WM_NULL, WM_QUIT,
 };
 
 // Matches the per-user DropTarget and LocalServer32 in Rile.iss.
 const CLASS: GUID = GUID::from_u128(0x5d72d13f_719d_44c0_b2a2_b27d0c2d570c);
 
+#[derive(Clone)]
+struct Delivery {
+    paths: Sender<Vec<PathBuf>>,
+    owner: u32,
+}
+
+impl Delivery {
+    fn send(&self, paths: Vec<PathBuf>) {
+        if self.paths.send(paths).is_ok() {
+            // A COM callback can run on a different thread. The Rust
+            // channel alone cannot wake a Windows message wait.
+            // SAFETY: WM_NULL has no payload and the owning STA has a queue.
+            unsafe {
+                PostThreadMessageW(self.owner, WM_NULL, 0, 0);
+            }
+        }
+    }
+}
+
 #[windows::core::implement(IClassFactory)]
-struct Factory(Sender<Vec<PathBuf>>);
+struct Factory(Delivery);
 
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
@@ -60,7 +80,7 @@ impl IClassFactory_Impl for Factory_Impl {
 }
 
 #[windows::core::implement(IDropTarget)]
-struct Selection(Sender<Vec<PathBuf>>);
+struct Selection(Delivery);
 
 impl IDropTarget_Impl for Selection_Impl {
     fn DragEnter(
@@ -80,7 +100,7 @@ impl IDropTarget_Impl for Selection_Impl {
     }
 
     fn DragLeave(&self) -> Result<()> {
-        let _ = self.0.send(Vec::new());
+        self.0.send(Vec::new());
         Ok(())
     }
 
@@ -96,7 +116,7 @@ impl IDropTarget_Impl for Selection_Impl {
         if !gesture::accept(effect, !paths.is_empty()) {
             paths.clear();
         }
-        let _ = self.0.send(paths);
+        self.0.send(paths);
         Ok(())
     }
 }
@@ -150,8 +170,10 @@ impl Server {
     }
 
     fn register(class: &GUID, mode: REGCLS) -> Result<Self> {
-        let (send, selections) = mpsc::channel();
-        let factory: IClassFactory = Factory(send).into();
+        let (paths, selections) = mpsc::channel();
+        // SAFETY: This is the thread that will pump the server's messages.
+        let owner = unsafe { GetCurrentThreadId() };
+        let factory: IClassFactory = Factory(Delivery { paths, owner }).into();
         // SAFETY: COM holds a reference until we revoke on the owning STA.
         let cookie = unsafe { CoRegisterClassObject(class, &factory, CLSCTX_LOCAL_SERVER, mode)? };
         Ok(Self { cookie, selections })
@@ -168,22 +190,24 @@ impl Drop for Server {
 }
 
 fn receive(class: &GUID, ready: impl FnOnce()) -> Result<Vec<PathBuf>> {
-    let server = Server::register(class, REGCLS_SINGLEUSE)?;
-    ready();
     let deadline = Instant::now() + Duration::from_secs(30);
     // SAFETY: The caller owns an initialized STA. Pump its COM messages
     // until Drop returns or the shell abandons the request. No handles are
     // passed to the wait. Revoke the single-use class before exiting the STA.
     unsafe {
         let mut msg = MSG::default();
+        // Create the queue before any callback can post a wake-up.
+        PeekMessageW(&mut msg, null_mut(), 0, 0, 0);
+        let server = Server::register(class, REGCLS_SINGLEUSE)?;
+        ready();
         let files = loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break vec![];
-            }
             let posted = PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0;
             if let Ok(files) = server.selections.try_recv() {
                 break files;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break vec![];
             }
             if posted {
                 if msg.message == WM_QUIT {
