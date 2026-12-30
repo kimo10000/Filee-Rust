@@ -55,7 +55,7 @@ def main():
 | Rile v{BASE_VERSION} installed | {link(patch, 'Incremental update')} | {patch_size / 1e6:.2f} MB |
 | New install, other version or repair | {link(setup, 'Full installer')} | {full_size / 1e6:.2f} MB |
 
-Download one EXE. For manual installation, quit Rile from the tray and run the matching file in the same location. Both packages are unsigned and support Windows 10 and 11 x64.
+Download one EXE. For manual installation, quit Rile from the tray and run the matching file in the same location. Both packages are unsigned and support Windows 10 and 11 x64. See the [Code signing policy](https://github.com/kimo10000/Rile#code-signing-policy).
 
 ### What changed
 
