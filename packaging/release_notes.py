@@ -59,12 +59,15 @@ Download one EXE. For manual installation, quit Rile from the tray and run the m
 
 ### What changed
 
-<img src="https://raw.githubusercontent.com/kimo10000/Rile/v{VERSION}/docs/images/progress.png" width="184" alt="MP3 conversion at 31% with a Cancel button">
+Open **Settings → General → Startup and tray**.
 
-- **Follow the percentage in the floating circle.** Rile measures audio and video by processed media time. Batches give each job equal weight. A spinning ring indicates that progress is unavailable.
-- **Click Cancel to stop a conversion.** Rile stops work on the drop, skips queued files and clears unfinished output. Originals and completed files stay in place.
-- **Press Esc to keep converting in the background.** The circle still skips quick jobs and closes when the last result is ready.
-- **Start with Windows** now has an installation test that checks the checkbox, the tray launch and disabling startup. Enable it in **Settings → General**.
+<img src="https://raw.githubusercontent.com/kimo10000/Rile/v{VERSION}/docs/images/startup.webp" width="515" alt="Another copy is registered. The Fix button switches startup to the current copy.">
+
+- **Check now** shows the launcher status, the Windows startup setting and how this session opened. Compare the approximate Windows boot time with the time Rile started.
+- **Fix** can enable a missing entry, switch from a moved or older copy, or restore a quiet tray launch. If Windows disabled Rile, Fix opens **Startup apps** for you to enable it. If the launcher is missing, Fix opens the full installer page.
+- **Verify the next sign-in.** After signing in, right-click Rile in the tray and open **Settings**. Look for **Startup command active**. A manual launch can show **Ready for sign-in** without confirming automatic startup.
+
+Startup remains optional. Upgrading leaves existing entries alone. Choose **Fix** on an older entry to turn on launch verification.
 
 [Using Ctrl + drag](https://github.com/kimo10000/Rile#drop-a-file-on-a-format) · [Screenshots](https://github.com/kimo10000/Rile#screenshots)
 
@@ -88,7 +91,7 @@ These are the original v{PACK_VERSION} packs ({total:.1f} MB combined). Rile v{V
         label, purpose = NAMES[key]
         print(f"| {link(path, label)} | {purpose} | {index[key]['bytes'] / 1e6:.1f} MB |")
     print(f"""
-The previous portable folder stays intact. If you enabled startup there, use **Settings → General → Use this copy**. The {link(sources, 'engine source archive')} is for developers.
+The previous portable folder stays intact. If you enabled startup there, use **Settings → General → Fix**. The {link(sources, 'engine source archive')} is for developers.
 
 <details>
 <summary>SHA-256 checksums</summary>

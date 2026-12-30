@@ -153,6 +153,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
     if RegQueryStringValue(HKCU, RunKey, 'Rile', Cmd) then
-      if CompareText(Cmd, '"' + ExpandConstant('{app}\rile-desktop.exe') + '"') = 0 then
+      if (CompareText(Cmd, '"' + ExpandConstant('{app}\rile-desktop.exe') + '"') = 0) or
+         (CompareText(Cmd, '"' + ExpandConstant('{app}\rile-desktop.exe') + '" --startup') = 0) then
         RegDeleteValue(HKCU, RunKey, 'Rile');
 end;

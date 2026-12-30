@@ -2,7 +2,28 @@
 
 Convert files on your PC from the Windows tray, the batch editor or the command line. Hold **Ctrl** while dragging a file, then release over the format you want.
 
-**[Download Rile v0.4.6 for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.6/Rile-0.4.6-Windows-x64-Setup.exe)** · [Updating Rile](#updating-rile) · [Optional engines](#optional-conversion-tools) · [CLI examples](#cli-examples) · [Video demo](assets/demo/rile-demo.mp4?raw=1)
+**[Download Rile v0.4.7 for Windows x64](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe)** · [Updating Rile](#updating-rile) · [Optional engines](#optional-conversion-tools) · [CLI examples](#cli-examples) · [Video demo](assets/demo/rile-demo.mp4?raw=1)
+
+### New in v0.4.7
+
+**Check and fix Windows startup** in **Settings → General → Startup and tray**. Choose **Check now** to see which copy is registered and how Rile opened. If a repair is available, the panel explains what **Fix** will do.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/startup.webp"><img src="docs/images/startup.webp" alt="Dark theme. Another copy is registered. Check now and Fix are visible."></a>
+      <br><strong>Before repair</strong> · Fix switches to the current copy.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/ready.webp"><img src="docs/images/ready.webp" alt="Light theme. The entry is ready for sign-in after repair."></a>
+      <br><strong>After repair</strong> · Verify the next launch from the tray.
+    </td>
+  </tr>
+</table>
+
+[Check Windows startup](#check-windows-startup) explains each status and how to verify it after a restart.
+
+**Already on v0.4.6?** Use **Home → Check for updates → Update & restart** for the smaller download. Installed engines stay in place.
 
 ### New in v0.4.6
 
@@ -18,8 +39,6 @@ Convert files on your PC from the Windows tray, the batch editor or the command 
     </td>
   </tr>
 </table>
-
-**Already on v0.4.5?** Use **Home → Check for updates → Update & restart** for the smaller download. Installed engines stay in place.
 
 ### New in v0.4.4
 
@@ -76,11 +95,11 @@ Rile is written in Rust. You do not need to install Python, .NET or 7-Zip. Your 
 
 ## Start Rile
 
-**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.6-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.6/Rile-0.4.6-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
+**Windows 10 or 11, x64** — Quit any previous copy from its tray menu. Run [Rile-0.4.7-Windows-x64-Setup.exe](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe). Setup installs the desktop app and command line for your account without administrator rights. The installer is unsigned.
 
 - Open Rile from the last page of Setup. [Built-in conversions](#built-in-conversions) work immediately offline. You can wait for a prompt or open **Engines** to add tools ahead of time.
 - Launch **Rile** from the **Start menu** to open Home. Its tray icon appears beside the clock or under the hidden icons arrow. Click the tray icon to open or restore **Home**. Use **Ctrl+O** to browse for files. Running `rile-desktop.exe` directly without arguments starts quietly in the tray. The shortcut uses `--home` to open or restore the app.
-- To start in the tray at sign-in, enable **Settings → General → Start with Windows**. If the icon is missing, check the hidden icons beside the clock and make sure Windows allows Rile under **Settings → Apps → Startup**.
+- To start in the tray at sign-in, enable **Settings → General → Start with Windows**. See [Check Windows startup](#check-windows-startup) to verify a launch or repair an old entry.
 - Hold **Ctrl** while dragging a file in Explorer or on the desktop. Release over a format to convert. For a drag without Ctrl, right-click the icon and choose **Show drop wheel**. The drop prompt waits for 20 seconds.
 - Once the file reaches Rile, release in the center, between formats or outside the wheel to cancel. The canceled drag cannot drop through to Explorer and create a copy. **Esc** also cancels. Ordinary Ctrl clicks and keyboard shortcuts still work. Turn off **Ctrl + drag** in the tray menu for native Explorer copy drags everywhere.
 - Right-click the icon for **Ctrl + drag**, **Open Home**, **Settings**, or **Quit Rile**. Closing Home returns to the tray. To edit a batch, open Home from the tray or launch Rile with file arguments.
@@ -98,12 +117,12 @@ Rile checks GitHub for stable releases at startup and every six hours. Click the
 
 **Which file do I need?**
 
-| Current installation | How to install v0.4.6 |
+| Current installation | How to install v0.4.7 |
 | --- | --- |
-| v0.4.5 | Use the update button. For an offline upgrade, quit Rile and run the [incremental update](https://github.com/kimo10000/Rile/releases/download/v0.4.6/Rile-0.4.6-Windows-x64-From-0.4.5.exe). |
-| v0.4.4 or earlier, a new PC, or a damaged installation | Quit any running copy and use the [full installer](https://github.com/kimo10000/Rile/releases/download/v0.4.6/Rile-0.4.6-Windows-x64-Setup.exe). Install over an existing Setup installation to keep its engines. |
+| v0.4.6 | Use the update button. For an offline upgrade, quit Rile and run the [incremental update](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-From-0.4.6.exe). |
+| v0.4.5 or earlier, a new PC, or a damaged installation | Quit any running copy and use the [full installer](https://github.com/kimo10000/Rile/releases/download/v0.4.7/Rile-0.4.7-Windows-x64-Setup.exe). Install over an existing Setup installation to keep its engines. |
 
-**Download only one EXE.** Choose the file ending in `-From-0.4.5.exe` for a matching v0.4.5 installation. The `-Setup.exe` file installs the complete app.
+**Download only one EXE.** Choose the file ending in `-From-0.4.6.exe` for a matching v0.4.6 installation. The `-Setup.exe` file installs the complete app.
 
 An incremental update skips identical files and sends binary differences for large changed files. Setup checks the original files and rebuilds the new files in a temporary folder. If their SHA-256 hashes do not match the release, the update stops before replacing anything. Use the full installer for repairs. Uninstalling first removes your installed engines.
 
@@ -119,11 +138,27 @@ Right-click the tray icon and choose **Settings**, or open **Settings** in the H
 | Appearance | Choose a light or dark theme and one of six accent colors. The preview and Ctrl wheel reflect the selected color. |
 | Saving | Choose **Next to the original file** or **In a selected folder**. This applies to quick drops and new batches. A preset can specify a different destination. **Save to** in the editor changes only the current batch. Watch folders keep their own output location. |
 
-The installer leaves existing portable folders alone. If you enabled startup in your portable copy, open the new copy and select **Settings → General → Use this copy**. If Windows has disabled Rile under **Settings → Apps → Startup**, enable it there as well.
+### Check Windows startup
+
+Open **Settings → General** and click **Check now**. The panel shows when this copy of Rile started, how it was launched and the approximate Windows boot time. Checking leaves your startup settings unchanged.
+
+| Status | What it means |
+| --- | --- |
+| Off | Startup is optional. Select **Start with Windows** or **Fix** to enable it for your account. |
+| Another copy is registered · Startup opens Home | **Fix** points your startup entry to this copy and opens it quietly in the tray. |
+| Older startup entry | Rile still accepts the older tray command. **Fix** adds a sign-in argument so Rile can identify future launches. |
+| Disabled in Windows · Check Windows permission | **Fix** opens **Windows Startup apps**. Enable Rile there, then return and click **Check now**. |
+| Launcher missing | **Fix** opens the release page. Run the full installer over your current installation. |
+| Ready for sign-in | The entry is configured. The current session did not use the sign-in command. |
+| Startup command active | This running copy matches the registered sign-in command. |
+
+**Test after a restart.** Sign in and wait for the tray icon beside the clock or under the hidden icons arrow. Right-click it and choose **Settings**. Look for **Startup command active**. Opening Rile manually first can prevent a reliable test. The times are for comparison only.
+
+Rile checks startup again when you return from Windows Settings. It leaves unrecognized commands, other applications and Windows approval settings untouched. Clear **Start with Windows** to remove Rile’s sign-in entry.
 
 <details>
-  <summary>View the three Settings tabs</summary>
-  <img src="assets/demo/general.png" width="900" alt="General tab with Start with Windows, Ctrl drag and history controls">
+  <summary>View the startup controls, appearance and saving options</summary>
+  <img src="docs/images/startup.webp" width="540" alt="General tab with the startup check and Fix button">
   <img src="assets/demo/appearance.png" width="900" alt="Appearance tab with dark theme, six accent colors and a live preview">
   <img src="assets/demo/saving.png" width="900" alt="Saving tab with the original folder selected and a button to choose another folder">
 </details>
@@ -259,7 +294,7 @@ Open **Engines** from Home. Each missing tool has a size and a **Download** butt
 
 <a href="docs/images/engines.webp"><img src="docs/images/engines.webp" width="580" alt="Local engines after installing FFmpeg, with the other six optional tools available individually"></a>
 
-**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.6 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in v0.4.1 through v0.4.6.
+**Offline installation** — Click **Manual downloads** or use the links below on another computer. Copy the selected .7z files to your PC. In Rile v0.4.7 choose **Engines → Install from file…** and select a pack without extracting it. The links below intentionally use the original v0.4.1 packs. The same verified files work in v0.4.1 through v0.4.7.
 
 The Windows CLI supports `rile install-engine ffmpeg` and `rile install-engine ffmpeg --from Rile-0.4.1-ffmpeg-x64.7z`. Use `rile engines --json` for all seven IDs. Click **Scan again** if Rile was open while you added a pack through the CLI. See the [engine source archive](https://github.com/kimo10000/Rile/releases/download/v0.4.1/Sources-Rile-0.4.1-Engines.zip), [packaging script](packaging/engines.py) and [engine notices](packaging/ENGINES.txt).
 
@@ -295,11 +330,11 @@ Use a normal default-feature build for the desktop app. The no-default-features 
 
 The Windows release uses [Inno Setup](https://jrsoftware.org/isinfo.php). Its solid LZMA2 archive contains both Rile executables, the engine index and license notices. Staging omits unrelated command-line tools, interactive editing resources, grammar checks, spelling suggestions and most toolbar themes. Seven separate engine packs keep the document filters, fonts, hyphenation files and both OCR models with the relevant tool. Setup requests NTFS compression for installed files where supported.
 
-The [release workflow](.github/workflows/ci.yml) uses Windows x64, Python 3.11 or later, the Windows SDK, 7-Zip and Inno Setup with SHA-256 file verification. These tools run on the build machine. The [delta builder](packaging/build_delta.py) compares the staged payload with a clean installation of the pinned previous release. It uses Windows MSDelta to reconstruct and verify each changed binary before packaging. A release must pass a clean installation and an upgrade test. The upgrade checks the final contents against the full build, rejects a damaged base and verifies that unchanged application files and engine files keep their identities and timestamps. The public download test drives the update button in a test host inside an actual v0.4.5 installation.
+The [release workflow](.github/workflows/ci.yml) uses Windows x64, Python 3.11 or later, the Windows SDK, 7-Zip and Inno Setup with SHA-256 file verification. These tools run on the build machine. The [delta builder](packaging/build_delta.py) compares the staged payload with a clean installation of the pinned previous release. It uses Windows MSDelta to reconstruct and verify each changed binary before packaging. A release must pass a clean installation and an upgrade test. The upgrade checks the final contents against the full build, rejects a damaged base and verifies that unchanged application files and engine files keep their identities and timestamps. The public download test drives the update button in a test host inside an actual v0.4.6 installation.
 
 For a new release, pin the previous **full** installer version and SHA-256 in [build_setup.py](packaging/build_setup.py) and update the release version in Cargo and the workflow. Subsequent patches follow the filename `Rile-<target>-Windows-x64-From-<base>.exe`. The complete installer uses `Rile-<target>-Windows-x64-Setup.exe`. Rile selects only a smaller patch with an exact version match and a verified GitHub release asset.
 
-The tests check the format catalog, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. The Windows installer tests run two WAV-to-MP3 drops with the installed FFmpeg. They check that the percentage advances, the popup closes before History receives the result, and clicking Cancel leaves only the original WAV. They also decode exported media, check frame counts and dimensions, and verify that invalid ranges and name collisions leave existing files intact. Separate tests cover cancellation cleanup, file replacement, links, older history records and folders with extra user files. Windows tests toggle **Start with Windows** in an isolated registry key, launch the registered executable twice, check that no windows appear and verify clean exit. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a canceled OLE drag outside the wheel and a successful JPEG conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
+The tests check the format catalog, local presets, output protection, watcher behavior, simulated desktop input and cursor-wheel rendering. The Windows installer tests run two WAV-to-MP3 drops with the installed FFmpeg. They check that the percentage advances, the popup closes before History receives the result, and clicking Cancel leaves only the original WAV. They also decode exported media, check frame counts and dimensions, and verify that invalid ranges and name collisions leave existing files intact. Separate tests cover cancellation cleanup, file replacement, links, older history records and folders with extra user files. Windows tests toggle **Start with Windows**, detect and fix an outdated path in an isolated registry key, launch the repaired command twice, check that no windows appear and verify clean exit. Other tests cover disabled startup, missing files, conflicting commands and changed entries. They also cover closing to the tray, the native popup with simulated pointer input, the tray callback and a Shell data object passed through the OLE drop target. Tray registration and restart recovery are checked when the session has an Explorer tray. On an interactive GitHub-hosted Windows desktop, a separate test uses a disposable image to exercise Ctrl input, a canceled OLE drag outside the wheel and a successful JPEG conversion. It never sends input on a developer machine. Real Explorer sessions, multiple monitors and file dialogs still need desktop testing.
 
 ## Differences from upstream
 

@@ -169,6 +169,9 @@ pub fn open(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
 /// inputs go to the batch window. The installed shortcut opens Home.
 #[cfg(windows)]
 pub fn launch(inputs: Vec<PathBuf>, e: Engines) -> anyhow::Result<()> {
+    if inputs.len() == 1 && inputs[0] == Path::new(startup::ARG) {
+        return run(Vec::new(), e, true, false);
+    }
     if inputs.len() == 1 && inputs[0] == Path::new("--home") {
         return open(Vec::new(), e);
     }

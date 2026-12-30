@@ -56,18 +56,18 @@ impl Desktop {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width() - 12.);
                 match self.tab {
-                    Tab::General => self.general(ui),
+                    Tab::General => self.general(ui, t),
                     Tab::Appearance => self.appearance(ui, t),
                     Tab::Saving => self.saving(ui, t),
                 }
             });
     }
 
-    fn general(&mut self, ui: &mut Ui) {
+    fn general(&mut self, ui: &mut Ui, _t: Palette) {
         #[cfg(windows)]
         {
             heading(ui, "Startup and tray");
-            self.startup.ui(ui);
+            self.startup.ui(ui, _t);
             if self.tray_launch {
                 ui.small("Closing Home returns to the tray. Choose Quit Rile to exit.");
             } else if ui

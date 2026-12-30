@@ -1,176 +1,189 @@
-//! Windows sign-in is an explicit, per-account setting. Reading or saving
-//! a portable profile never changes the user's startup applications.
-use super::{RED, Ui};
-use anyhow::{Context, Result, ensure};
-use std::{
-    ffi::OsString,
-    io,
-    os::windows::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
-    ptr::null_mut,
-};
-use windows_core::HSTRING;
-use windows_sys::{
-    Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
-        System::Registry::{
-            HKEY_CURRENT_USER, REG_SZ, RRF_NOEXPAND, RRF_RT_REG_SZ, RegDeleteKeyValueW,
-            RegGetValueW, RegSetKeyValueW,
-        },
-    },
-    w,
-};
-
+//! Diagnose this account's sign-in command separately from the running app.
+//! Repairs always require an explicit click and never edit StartupApproved.
+mod registration;
+mod session;
 #[cfg(test)]
 mod tests;
 
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE: *const u16 = w!("Rile");
-const LAUNCHER: &str = "rile-desktop.exe";
-const MAX_COMMAND: usize = 260;
+use super::{Palette, Ui, bold, rgb};
+use anyhow::{Context, Result, ensure};
+use eframe::egui::{Align, Button, Frame, Layout, RichText};
+use registration::{Entry, Key, LAUNCHER, RUN, launcher};
+use session::Session;
+use std::path::PathBuf;
 
-fn launcher(mut path: PathBuf, standalone: bool) -> PathBuf {
-    // The CLI's 'gui' command opens Home. Register only the GUI-subsystem
-    // launcher, which starts in the tray when invoked without arguments.
-    if !standalone {
-        path.set_file_name(LAUNCHER);
-    }
-    dunce::simplified(&path).to_owned()
+pub(super) const ARG: &str = "--startup";
+const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Launch {
+    SignIn,
+    Tray,
+    Home,
 }
 
-fn command(path: &Path) -> Result<Vec<u16>> {
-    ensure!(path.is_absolute(), "The startup path must be absolute.");
-    let quote = u16::from(b'"');
-    let mut cmd = vec![quote];
-    cmd.extend(path.as_os_str().encode_wide());
-    ensure!(
-        !cmd[1..].contains(&quote) && !cmd.contains(&0),
-        "Invalid startup path."
-    );
-    cmd.extend([quote, 0]);
-    ensure!(
-        cmd.len() <= MAX_COMMAND,
-        "Move Rile to a shorter path to enable startup."
-    );
-    Ok(cmd)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Approval {
+    Default,
+    Enabled,
+    Disabled,
+    Unknown,
 }
 
-struct Key(HSTRING);
-
-impl Key {
-    fn read(&self) -> Result<Option<PathBuf>> {
-        let mut buffer = [0u16; MAX_COMMAND + 1];
-        let mut size = size_of_val(&buffer) as u32;
-        // SAFETY: the subkey and value are terminated UTF-16. The output
-        // buffer stays live and its size is given to Windows in bytes.
-        let result = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                self.0.as_ptr(),
-                VALUE,
-                RRF_RT_REG_SZ | RRF_NOEXPAND,
-                null_mut(),
-                buffer.as_mut_ptr().cast(),
-                &mut size,
-            )
-        };
-        match result {
-            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => return Ok(None),
-            ERROR_SUCCESS => {}
-            code => return Err(io::Error::from_raw_os_error(code as i32).into()),
-        }
-        let wide = &buffer[..size as usize / 2];
-        let quote = u16::from(b'"');
-        let [first, path @ .., last, 0] = wide else {
-            anyhow::bail!("Unexpected Rile startup entry.");
-        };
-        ensure!(
-            *first == quote && *last == quote && !path.contains(&quote) && !path.contains(&0),
-            "Another command already uses the Rile startup entry."
-        );
-        let path = PathBuf::from(OsString::from_wide(path));
-        ensure!(path.is_absolute(), "Invalid Rile startup entry.");
-        Ok(Some(path))
-    }
-
-    fn change(&self, before: Option<&Path>, after: Option<&Path>) -> Result<()> {
-        ensure!(
-            self.read()?.as_deref() == before,
-            "Startup changed outside Rile. Check the setting again."
-        );
-        let result = if let Some(target) = after {
-            ensure!(
-                target.is_file(),
-                "Keep rile-desktop.exe in the Rile folder to enable startup."
-            );
-            let cmd = command(target)?;
-            // SAFETY: cmd includes its terminator and remains valid for the
-            // call. Only the named value in this user's key is written.
-            unsafe {
-                RegSetKeyValueW(
-                    HKEY_CURRENT_USER,
-                    self.0.as_ptr(),
-                    VALUE,
-                    REG_SZ,
-                    cmd.as_ptr().cast(),
-                    size_of_val(cmd.as_slice()) as u32,
-                )
-            }
-        } else {
-            // SAFETY: both string pointers are terminated and valid. This
-            // deletes only the named value, never the shared Run key.
-            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, self.0.as_ptr(), VALUE) }
-        };
-        if result != ERROR_SUCCESS {
-            return Err(io::Error::from_raw_os_error(result as i32).into());
-        }
-        ensure!(
-            self.read()?.as_deref() == after,
-            "Windows did not keep the startup change."
-        );
-        Ok(())
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Check,
+    Register(bool),
+    Windows,
+    Installer,
 }
 
-struct Registration {
+#[derive(PartialEq, Eq, Debug)]
+struct Status {
+    title: &'static str,
+    detail: &'static str,
+    fix: Option<Action>,
+}
+
+struct Check {
     key: Key,
     target: PathBuf,
-    current: Option<PathBuf>,
+    current: Option<Entry>,
+    available: bool,
+    approval: Approval,
+    session: Session,
 }
 
-impl Registration {
+impl Check {
     fn load(standalone: bool) -> Result<Self> {
         Self::read(
             Key(RUN.into()),
             launcher(std::env::current_exe()?, standalone),
+            &Key(APPROVED.into()),
         )
     }
 
-    fn read(key: Key, target: PathBuf) -> Result<Self> {
+    fn read(key: Key, target: PathBuf, approval: &Key) -> Result<Self> {
         let current = key
             .read()
             .context("Cannot read the Windows startup entry")?;
         if let Some(old) = &current {
             ensure!(
-                old == &target
+                old.path == target
                     || old
+                        .path
                         .file_name()
                         .is_some_and(|name| name.eq_ignore_ascii_case(LAUNCHER)),
                 "Another app uses the Rile startup entry. It was left unchanged."
             );
         }
         Ok(Self {
+            available: target.is_file(),
             key,
             target,
             current,
+            approval: approval.approval(),
+            session: Session::now(),
         })
     }
+
+    fn status(&self) -> Status {
+        use Action::*;
+        let repair = Some(Register(true));
+        let (title, detail, fix) = match &self.current {
+            _ if !self.available => (
+                "Launcher missing",
+                "Fix opens the download page. Run the full installer to restore Rile.",
+                Some(Installer),
+            ),
+            None => (
+                "Off",
+                "Fix turns on tray startup for this Windows account.",
+                repair,
+            ),
+            Some(e) if e.path != self.target => (
+                "Another copy is registered",
+                "Fix switches startup to this copy of Rile.",
+                repair,
+            ),
+            Some(e) if e.launch == Launch::Home => (
+                "Startup opens Home",
+                "Fix starts Rile quietly in the tray at sign-in.",
+                repair,
+            ),
+            _ if self.approval == Approval::Disabled => (
+                "Disabled in Windows",
+                "Fix opens Startup apps. Turn on Rile there, then check again.",
+                Some(Windows),
+            ),
+            _ if self.approval == Approval::Unknown => (
+                "Check Windows permission",
+                "Fix opens Startup apps so you can check if Rile is enabled.",
+                Some(Windows),
+            ),
+            Some(e) if e.launch == Launch::Tray => (
+                "Older startup entry",
+                "Fix keeps tray startup and adds launch verification for the next sign-in.",
+                repair,
+            ),
+            _ if self.session.launch == Launch::SignIn => (
+                "Startup command active",
+                "This copy is running with the registered sign-in command.",
+                None,
+            ),
+            _ => (
+                "Ready for sign-in",
+                "After signing in, open Settings from the Rile tray icon.",
+                None,
+            ),
+        };
+        Status { title, detail, fix }
+    }
+
+    fn apply(&self, action: Action) -> Result<()> {
+        match action {
+            Action::Register(enabled) => self.key.change(
+                self.current.as_ref(),
+                enabled.then_some(self.target.as_path()),
+            ),
+            Action::Check => Ok(()),
+            Action::Windows => open("ms-settings:startupapps"),
+            Action::Installer => open(concat!(
+                "https://github.com/kimo10000/Rile/releases/tag/v",
+                env!("CARGO_PKG_VERSION")
+            )),
+        }
+    }
+}
+
+// Only fixed Settings and release URLs reach this function, never the contents
+// of the Run key or a command typed by the user.
+fn open(uri: &str) -> Result<()> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        w,
+    };
+    let link = windows_core::HSTRING::from(uri);
+    // SAFETY: the UTF-16 verb and target remain valid until the call returns.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            w!("open"),
+            link.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    ensure!(result as isize > 32, "Windows could not open {uri}.");
+    Ok(())
 }
 
 #[derive(Default)]
 pub(super) struct Control {
     pub(super) standalone: bool,
-    cached: Option<Result<Registration>>,
+    cached: Option<Result<Check>>,
     error: Option<String>,
 }
 
@@ -180,48 +193,137 @@ impl Control {
         self.error = None;
     }
 
-    pub(super) fn ui(&mut self, ui: &mut Ui) {
-        let registration = self
-            .cached
-            .get_or_insert_with(|| Registration::load(self.standalone));
-        let entry = match registration {
-            Ok(entry) => entry,
-            Err(e) => {
-                ui.add_enabled(
-                    false,
-                    eframe::egui::Checkbox::new(&mut false, "Start with Windows"),
-                );
-                ui.colored_label(RED, format!("{e:#}"));
-                return;
+    pub(super) fn ui(&mut self, ui: &mut Ui, t: Palette) {
+        let standalone = self.standalone;
+        self.show(ui, t, || Check::load(standalone));
+    }
+
+    fn show(&mut self, ui: &mut Ui, t: Palette, load: impl FnOnce() -> Result<Check>) {
+        let cached = self.cached.get_or_insert_with(load);
+        let mut action = None;
+        let warning = if t.dark { rgb(0xffca80) } else { rgb(0x8e4800) };
+        let ok = if t.dark { rgb(0x78e5c6) } else { rgb(0x09664f) };
+        Frame::NONE
+            .fill(t.field)
+            .corner_radius(10.)
+            .inner_margin(11)
+            .show(ui, |ui| {
+                let check = cached.as_ref().ok();
+                let mut enabled = check.is_some_and(|c| c.current.is_some());
+                let status = check.map(Check::status);
+                ui.horizontal(|ui| {
+                    let inactive = &mut ui.visuals_mut().widgets.inactive;
+                    inactive.bg_fill = t.panel;
+                    inactive.bg_stroke = (1., t.sub).into();
+                    if ui
+                        .add_enabled(
+                            check.is_some_and(|c| c.available || enabled),
+                            eframe::egui::Checkbox::new(&mut enabled, "Start with Windows"),
+                        )
+                        .changed()
+                    {
+                        action = Some(Action::Register(enabled));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(fix) = status.as_ref().and_then(|s| s.fix)
+                            && ui
+                                .add_sized(
+                                    [56., 28.],
+                                    Button::new(
+                                        RichText::new("Fix").color(t.on_accent()).font(bold(13.)),
+                                    )
+                                    .fill(t.accent)
+                                    .stroke(eframe::egui::Stroke::NONE)
+                                    .corner_radius(7.),
+                                )
+                                .clicked()
+                        {
+                            action = Some(fix);
+                        }
+                        if ui
+                            .add_sized(
+                                [90., 28.],
+                                Button::new(RichText::new("Check now").color(t.fg))
+                                    .fill(t.panel)
+                                    .stroke((1., t.line))
+                                    .corner_radius(7.),
+                            )
+                            .clicked()
+                        {
+                            action = Some(Action::Check);
+                        }
+                    });
+                });
+                if let (Some(check), Some(status)) = (check, status) {
+                    let color = if status.fix.is_none() {
+                        ok
+                    } else if enabled || !check.available {
+                        warning
+                    } else {
+                        t.sub
+                    };
+                    ui.horizontal(|ui| {
+                        let label =
+                            ui.label(RichText::new(status.title).font(bold(13.)).color(color));
+                        if let Some(old) = &check.current {
+                            label.on_hover_text(old.path.display().to_string());
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(&check.session.checked).small().color(t.sub));
+                        });
+                    });
+                    ui.small(status.detail);
+                    ui.separator();
+                    let session = match check.session.launch {
+                        Launch::SignIn => "Sign-in command",
+                        Launch::Tray => "Tray launch",
+                        Launch::Home => "App launch",
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.small(format!(
+                            "Windows boot ≈ {}    ·    Rile started {}",
+                            check.session.boot, check.session.started
+                        ));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("This session · {session}"))
+                                .small()
+                                .color(t.sub),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .link(
+                                    RichText::new("Windows startup apps")
+                                        .small()
+                                        .color(t.accent),
+                                )
+                                .clicked()
+                            {
+                                action = Some(Action::Windows);
+                            }
+                        });
+                    });
+                } else if let Err(e) = cached.as_ref() {
+                    ui.colored_label(warning, format!("{e:#}"));
+                    if ui.link("Windows startup apps").clicked() {
+                        action = Some(Action::Windows);
+                    }
+                }
+            });
+        if let Some(action) = action {
+            self.error = match cached {
+                Ok(check) => check.apply(action),
+                Err(_) if action == Action::Windows => open("ms-settings:startupapps"),
+                Err(_) => Ok(()),
             }
-        };
-        let mut enabled = entry.current.is_some();
-        let changed = ui.checkbox(&mut enabled, "Start with Windows").changed();
-        let update = if let Some(old) = &entry.current
-            && old != &entry.target
-        {
-            ui.horizontal(|ui| {
-                ui.small("Startup points to a different copy.")
-                    .on_hover_text(old.display().to_string());
-                ui.button("Use this copy").clicked()
-            })
-            .inner
-        } else {
-            ui.small("Open Rile in the system tray when you sign in to this account.");
-            false
-        };
-        if changed || update {
-            let target = enabled.then_some(entry.target.as_path());
-            self.error = entry
-                .key
-                .change(entry.current.as_deref(), target)
-                .err()
-                .map(|e| format!("Cannot change startup. {e:#}"));
+            .err()
+            .map(|e| format!("{e:#}"));
             self.cached = None;
             ui.ctx().request_repaint();
         }
         if let Some(error) = &self.error {
-            ui.colored_label(RED, error);
+            ui.colored_label(warning, error);
         }
     }
 }

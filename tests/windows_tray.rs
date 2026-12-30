@@ -1,4 +1,4 @@
-//! Launch the real Windows GUI-subsystem executable without any arguments.
+//! Launch the GUI-subsystem executable in tray or Windows sign-in mode.
 //! Works on a headless runner, without creating or sending keyboard input.
 #![cfg(all(windows, feature = "desktop"))]
 use std::{
@@ -29,7 +29,12 @@ impl Process {
     fn launch(root: &Path) -> Self {
         let exe = std::env::var_os("RILE_PACKAGED_EXE")
             .unwrap_or_else(|| env!("CARGO_BIN_EXE_rile-desktop").into());
-        let child = Command::new(exe)
+        let mut command = Command::new(exe);
+        if let Some(arg) = std::env::var_os("RILE_TEST_STARTUP_ARG") {
+            assert_eq!(arg, "--startup");
+            command.arg(arg);
+        }
+        let child = command
             .current_dir(root)
             .env("APPDATA", root)
             .spawn()

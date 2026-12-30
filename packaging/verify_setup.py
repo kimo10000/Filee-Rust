@@ -124,8 +124,13 @@ def snapshot(folder):
 
 def check_startup(app, version):
     print(f"Checking Start with Windows for the installed v{version} launcher.", flush=True)
-    # Exercise the checkbox against a disposable registry key. The resulting
-    # launcher command is checked by tray-test.exe, including a second start.
+    if version == BASE_VERSION:
+        # The previous release starts in the tray without a sign-in argument.
+        subprocess.run([ROOT / "tray-test.exe", "--nocapture"], check=True, timeout=90,
+                       env=dict(os.environ, RILE_PACKAGED_EXE=str(app)))
+        return
+    # Exercise the checkbox, Check now and Fix against disposable registry keys.
+    # Run the repaired command twice against the installed launcher.
     startup = subprocess.run(
         [ROOT / "engine-test.exe", "startup_checkbox_controls_the_tray_launcher", "--nocapture"],
         timeout=90, stdout=subprocess.PIPE, env=dict(os.environ, RILE_TEST_STARTUP=str(app)),
@@ -133,6 +138,8 @@ def check_startup(app, version):
     print(startup.stdout.decode("utf-8", "replace"), flush=True)
     startup.check_returncode()
     require(b"Registered launcher opened in tray" in startup.stdout, "Missing startup or tray test")
+    require(b"Check now found a stale path and Fix restored the startup command" in startup.stdout,
+            "Missing startup repair test")
 
 
 def check_install(work, live, upgrade):

@@ -1,6 +1,6 @@
-Rile 0.4.6 for Windows x64
+Rile 0.4.7 for Windows x64
 
-1. Quit any older copy from the tray. Run Rile-0.4.6-Windows-x64-Setup.exe.
+1. Quit any older copy from the tray. Run Rile-0.4.7-Windows-x64-Setup.exe.
    Setup installs the desktop app and command line for your account.
    The installer is unsigned.
 2. Drop a file on Home and choose a format. If a tool is missing,
@@ -27,16 +27,16 @@ size before you approve it. It uses a smaller update when available for
 your exact version and keeps installed engines, settings and history.
 For automatic check preferences, open Settings, General, Rile updates.
 
-From v0.4.5, the update button downloads only changes for v0.4.6.
-For a manual upgrade from v0.4.5, quit Rile and run the incremental
-update ending in -From-0.4.5.exe. New users, older versions and repairs
+From v0.4.6, the update button downloads only changes for v0.4.7.
+For a manual upgrade from v0.4.6, quit Rile and run the incremental
+update ending in -From-0.4.6.exe. New users, older versions and repairs
 use -Setup.exe. Use the same folder without uninstalling to keep your tools.
 
 For an offline computer, download the packs you need from
-https://github.com/kimo10000/Rile/releases/tag/v0.4.6
+https://github.com/kimo10000/Rile/releases/tag/v0.4.7
 Copy the .7z files to that computer, then open Engines, choose Install
 from file and select one pack at a time. Leave the files compressed.
-The v0.4.1 engine files also work in v0.4.6.
+The v0.4.1 engine files also work in v0.4.7.
 
 Click the tray icon to open Home. Closing Home normally keeps Rile in
 the tray. Hold Ctrl while dragging a file in Explorer. Release over a
@@ -52,13 +52,19 @@ files stay in place. Esc hides the circle and lets the job finish.
 Open History to see saved files.
 
 Start with Windows
-In Settings, open General and check Start with Windows. Rile starts in
-the tray when you sign in. Look under the hidden icons arrow if needed.
-Click the tray icon to open Home. Clear the checkbox to stop auto-start.
+In Settings, open General and choose Check now. Fix can turn on startup,
+switch to this copy or upgrade an older entry to identify sign-in launches.
+If Windows disabled Rile, Fix opens Startup apps. Turn on Rile there.
+If the launcher is missing, Fix opens the release page for a full repair.
+Clear Start with Windows to stop automatic launches.
+
+To verify startup, sign in again and open Settings from the Rile tray
+icon. Startup command active means this copy opened with the sign-in
+command. Ready for sign-in means the entry is set up for a future login.
 
 Upgrading from the portable ZIP keeps your settings and history.
-If you previously enabled startup, open Settings, General and select
-Use this copy. Setup leaves your original portable folder untouched.
+If the old folder is registered, choose Fix in Settings, General.
+Setup leaves your original portable folder untouched.
 
 To uninstall, right-click the tray icon, choose Quit Rile, then remove
 Rile from Windows Settings under Apps. Your personal files, preferences
